@@ -15,7 +15,7 @@ const stories = [
     package: "20 LPA",
     siblings: "1 Elder brother physically handicapped",
     maritalStatus: "Married, Husband working as Software Engineer",
-    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/976fd28d-8f32-435a-acea-0d4333088197.jpg"
+    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/4021ddde-2b5a-4ce1-8c4a-368cad12e11b.png"
   },
   {
     // 2
@@ -29,7 +29,7 @@ const stories = [
     package: "12 LPA",
     siblings: "1 Younger Sister",
     maritalStatus: " Married",
-    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/1ed7b5aa-b66f-44c3-9447-5e8bb875a2c9.png"
+    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/9919615a-baf2-4eef-977e-eb0604aec39f.png"
   },
   {
     // 3
@@ -43,7 +43,7 @@ const stories = [
     package: " 20 LPA",
     siblings: " 1 Elder brother physically handicapped",
     maritalStatus: "Married, Husband working as Software Engineer",
-    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/8b530164-279c-4a82-b164-6ddfa02bcb1b.png"
+    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/c00362a3-09b7-436a-98b3-17dc39c75b8d.png"
   },
   {
     // 4
@@ -57,7 +57,7 @@ const stories = [
     package: " 10 LPA",
     siblings: " 1 Elder brother",
     maritalStatus: "Married, Husband working as Software Engineer",
-    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/a026f84a-864a-4f5d-b23e-dee845a5d9f0.png"
+    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/142b0c76-a832-4a6f-8c19-a1b29fe73cea.png"
   },
   {
     // 5
@@ -71,7 +71,7 @@ const stories = [
     package: "10 LPA",
     siblings: "1 Elder brother",
     maritalStatus: "Married, Husband working as Software Engineer",
-    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/e31b1d5a-3acd-475d-a42c-1e55ed1c047b.png"
+    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/c115a263-8151-403c-b30a-db5d4b53066d.png"
   },
   {
     // 6
@@ -85,7 +85,7 @@ const stories = [
     package: "13 LPA",
     siblings: "1 Elder Brother & Younger Sister",
     maritalStatus: "Married",
-    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/55a4a666-2981-4bdc-8737-e5a5b966b211.png"
+    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/3e863ab0-9cae-4a87-a03b-66e01ac84e08.png"
   },
   {
     // 7
@@ -98,7 +98,7 @@ const stories = [
     package: " 6 LPA",
     siblings: "  1 Younger brother",
     maritalStatus: " Married, Husband working in private company",
-    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/8a6a2556-bf36-46b5-9d23-656807e35200.png"
+    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/94d5ba51-b1c0-437d-9326-78696373cb1b.png"
   },
   {
     // 8
@@ -111,7 +111,7 @@ const stories = [
     package: " 12 LPA",
     siblings: " 2 Younger Sisters",
     maritalStatus: " Married",
-    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/1c322a1f-0a20-46a5-b404-d94451f8274c.png"
+    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/1755a7aa-a5e2-40d4-a258-90755ef90235.png"
   },
   {
     // 9
@@ -124,7 +124,7 @@ const stories = [
     package: "6.2 LPA",
     siblings: "  1 Younger brother",
     maritalStatus: " Married",
-    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/d021d2b9-df0d-4596-9121-c6e04b3a8e5a.png"
+    image: "hhttps://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/ad730251-f416-4275-8974-5dad1743c350.png"
   },
   {
     // 10
@@ -138,7 +138,7 @@ const stories = [
     package: "26 LPA",
     siblings: " 1 Younger sister and 1 Elder sister",
     maritalStatus: " Single",
-    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/8d9a38bc-c471-49b8-ab12-69df98b2efa2.png"
+    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/fc9af491-2428-4707-88dd-472d29281d4b.png"
   },
   {
     // 11
