@@ -240,8 +240,1169 @@ const stories = [
     siblings: "1 Elder Sister",
     maritalStatus: " Married",
     image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 18
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 19
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 20
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 21
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 22
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 23
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 24
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 25
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 26
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 27
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 28
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 29
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 30
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 31
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 32
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 33
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 34
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 35
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 36
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 37
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 38
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 39
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 40
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 41
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 42
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 43
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 44
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 45
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 46
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 47
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 48
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 49
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 50
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 51
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 52
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 53
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 54
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 55
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 56
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 57
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 58
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 59
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 60
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 61
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 62
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 63
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 64
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 65
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 66
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 67
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 68
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 69
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 70
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 71
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 72
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 73
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 74
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 75
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 76
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 77
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 78
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 79
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 80
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 81
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 82
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 83
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 84
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 85
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 86
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 87
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 88
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 89
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 90
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 91
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 92
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 93
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 94
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 95
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 96
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 97
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 98
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 99
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+  },
+  {
+    // 100
+    name: "DOLA PALGUNA",
+    education: "Engineering at VNR VJIET (CIVIL) JNTUE",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "QS @ AVS CONSTRUCTIONS",
+    designation: "Quantity Surveyor",
+    package: " 7.6 LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
   }
-  
 ];
 
 const STORIES_PER_PAGE = 15;
