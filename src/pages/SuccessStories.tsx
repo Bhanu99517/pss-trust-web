@@ -216,7 +216,7 @@ const stories = [
     package: " 7.6 LPA",
     siblings: "1 Elder Sister",
     maritalStatus: " Married",
-    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
+    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/2ccb0a38-bbf9-4b2b-833a-6c38732be930.png"
   },
   {
     // 17
