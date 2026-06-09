@@ -215,7 +215,7 @@ const stories = [
   },
   {
     // 16
-    name: "DOLA PALGUNA",
+    name: "SURYAVAMSHI VIJAYASHANTI",
     education: "Engineering at VNR VJIET (CIVIL) JNTUE",
     fatherProfession: "Father' is a Daily wage worker",
     joinedYear: "2006",
