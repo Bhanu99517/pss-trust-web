@@ -25,7 +25,8 @@ import {
   GraduationCap,
   School,
   User,
-  Camera
+  Camera,
+  BookOpen
 } from 'lucide-react';
 import FaceRegistration from './FaceRegistration';
 
@@ -49,7 +50,7 @@ interface Student {
   ssc_board?: string;
   ssc_year?: number;
   ssc_percentage?: number;
-  course_type?: 'diploma' | 'btech';
+  course_type?: 'diploma' | 'btech' | 'intermediate' | 'degree';
   college_name: string;
   branch: string;
   year_of_joining?: number;
@@ -60,7 +61,9 @@ interface Student {
   btech_branch?: string;
   btech_pin?: string;
   status?: string;
+  class_standard?: string;
   photo_url?: string;
+  university_name?: string;
   created_at?: string;
 }
 
@@ -109,8 +112,10 @@ interface InchargeDashboardProps {
 
 export default function InchargeDashboard({ onLogout, onChangePassword }: InchargeDashboardProps) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [filter, setFilter] = useState('All');
+  const [filter, setFilter] = useState('Logged In');
   const [branchFilter, setBranchFilter] = useState('All');
+  const [classFilter, setClassFilter] = useState('All');
+  const [yearFilter, setYearFilter] = useState('All');
   const [appFilter, setAppFilter] = useState('pending_branch');
   const [activeTab, setActiveTab] = useState<'students' | 'applications' | 'attendance' | 'notices'>('students');
   const [applications, setApplications] = useState<FeeApplication[]>([]);
@@ -120,6 +125,43 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
   const [selectedApp, setSelectedApp] = useState<FeeApplication | null>(null);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
+  const [priorQualType, setPriorQualType] = useState<'diploma' | 'intermediate'>('intermediate');
+  const [ugQualType, setUgQualType] = useState<'btech' | 'degree'>('btech');
+  const lastEditingIdRef = React.useRef<string | null>(null);
+
+  useEffect(() => {
+    if (editingStudent) {
+      if (editingStudent.id !== lastEditingIdRef.current) {
+        lastEditingIdRef.current = editingStudent.id;
+        if (editingStudent.course_type === 'diploma') {
+          setPriorQualType('diploma');
+        } else if (editingStudent.course_type === 'intermediate') {
+          setPriorQualType('intermediate');
+        } else {
+          if (editingStudent.university_name === 'diploma') {
+            setPriorQualType('diploma');
+          } else if (editingStudent.university_name === 'intermediate') {
+            setPriorQualType('intermediate');
+          } else {
+            const isDip = editingStudent.pin_number && (
+              editingStudent.pin_number.toLowerCase().includes('lh') || 
+              editingStudent.pin_number.length > 8 ||
+              (editingStudent.branch && ['DECE', 'DCME', 'DME', 'DCE', 'DEEE'].some(b => editingStudent.branch?.toUpperCase().includes(b)))
+            );
+            setPriorQualType(isDip ? 'diploma' : 'intermediate');
+          }
+        }
+
+        if (editingStudent.course_type === 'degree') {
+          setUgQualType('degree');
+        } else {
+          setUgQualType('btech');
+        }
+      }
+    } else {
+      lastEditingIdRef.current = null;
+    }
+  }, [editingStudent]);
   const [showRecapture, setShowRecapture] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [isUpdating, setIsUpdating] = useState<string | null>(null);
@@ -302,6 +344,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
           ssc_year: editingStudent.ssc_year,
           ssc_percentage: editingStudent.ssc_percentage,
           course_type: editingStudent.course_type,
+          class_standard: editingStudent.class_standard,
           college_name: editingStudent.college_name,
           branch: editingStudent.branch,
           year_of_joining: editingStudent.year_of_joining,
@@ -311,6 +354,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
           btech_year: editingStudent.btech_year,
           btech_branch: editingStudent.btech_branch,
           btech_pin: editingStudent.btech_pin,
+          university_name: editingStudent.university_name,
           status: editingStudent.status
         })
         .eq('id', editingStudent.id);
@@ -318,6 +362,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
       if (error) throw error;
 
       setStudentsList(prev => prev.map(s => s.id === editingStudent.id ? editingStudent : s));
+      setSelectedStudent(editingStudent);
       setEditingStudent(null);
       alert('Student updated successfully!');
     } catch (error: any) {
@@ -331,23 +376,65 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
   const filteredStudents = studentsList.filter(s => {
     const searchLower = searchTerm.toLowerCase();
     const matchesSearch = 
-      s.full_name.toLowerCase().includes(searchLower) || 
-      s.email.toLowerCase().includes(searchLower) ||
-      s.trust_id.toLowerCase().includes(searchLower) ||
-      s.father_name.toLowerCase().includes(searchLower) ||
-      s.mobile_number.toLowerCase().includes(searchLower) ||
-      s.college_name.toLowerCase().includes(searchLower) ||
-      s.branch.toLowerCase().includes(searchLower);
+      (s.full_name || '').toLowerCase().includes(searchLower) || 
+      (s.email || '').toLowerCase().includes(searchLower) ||
+      (s.trust_id || '').toLowerCase().includes(searchLower) ||
+      (s.father_name || '').toLowerCase().includes(searchLower) ||
+      (s.mobile_number || '').toLowerCase().includes(searchLower) ||
+      (s.college_name || '').toLowerCase().includes(searchLower) ||
+      (s.branch || '').toLowerCase().includes(searchLower);
     
-    const matchesFilter = filter === 'All' || (filter === 'Logged In' && s.status === 'Active') || (filter === 'Not Logged In' && s.status === 'Pending');
+    const matchesFilter = filter === 'All' || 
+      (filter === 'Logged In' && (s.status === 'Active' || !s.status)) || 
+      (filter === 'Not Logged In' && s.status === 'Pending') ||
+      (filter === 'Suspended' && s.status === 'Suspended');
     const matchesBranch = branchFilter === 'All' || s.trust_branch === branchFilter;
-    return matchesSearch && matchesFilter && matchesBranch;
+
+    let matchesClass = true;
+    if (classFilter !== 'All') {
+      const standard = (s.class_standard || '').toLowerCase();
+      const course = (s.course_type || '').toLowerCase();
+      const univ = (s.university_name || '').toLowerCase();
+
+      if (classFilter === '10th') {
+        matchesClass = standard === '10th';
+      } else if (classFilter === 'Intermediate') {
+        matchesClass = standard === 'intermediater' || course === 'intermediate' || univ === 'intermediate';
+      } else if (classFilter === 'Diploma') {
+        matchesClass = ['diploma', 'diploma 1st year'].includes(standard) || course === 'diploma' || univ === 'diploma';
+      } else if (classFilter === 'B.Tech') {
+        matchesClass = standard === 'b-tech' || course === 'btech';
+      } else if (classFilter === 'Degree') {
+        matchesClass = standard === 'degree' || course === 'degree';
+      }
+    }
+
+    let matchesYear = true;
+    if (yearFilter !== 'All') {
+      let studentYear = '';
+      if (s.btech_year) {
+        const y = s.btech_year.toLowerCase();
+        if (y.includes('1') || y.includes('1st') || y === 'first') studentYear = '1st';
+        else if (y.includes('2') || y.includes('2nd') || y === 'second') studentYear = '2nd';
+        else if (y.includes('3') || y.includes('3rd') || y === 'third') studentYear = '3rd';
+        else if (y.includes('4') || y.includes('4th') || y === 'fourth') studentYear = '4th';
+      } else if (s.class_standard) {
+        const cs = s.class_standard.toLowerCase();
+        if (cs.includes('1st') || cs.includes('1')) studentYear = '1st';
+        else if (cs.includes('2nd') || cs.includes('2')) studentYear = '2nd';
+        else if (cs.includes('3rd') || cs.includes('3')) studentYear = '3rd';
+        else if (cs.includes('4th') || cs.includes('4')) studentYear = '4th';
+      }
+      matchesYear = studentYear === yearFilter;
+    }
+
+    return matchesSearch && matchesFilter && matchesBranch && matchesClass && matchesYear;
   });
 
   const filteredApps = applications.filter(app => {
-    const matchesSearch = app.full_name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          app.student_id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          (app.email && app.email.toLowerCase().includes(searchTerm.toLowerCase()));
+    const matchesSearch = (app.full_name || '').toLowerCase().includes(searchTerm.toLowerCase()) || 
+                          (app.student_id || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          (app.email || '').toLowerCase().includes(searchTerm.toLowerCase());
     const matchesBranch = branchFilter === 'All' || app.trust_branch === branchFilter;
     
     // Only show pending_branch, approved, and rejected for branch incharge
@@ -432,7 +519,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-slate-200 overflow-x-auto scrollbar-hide">
+        <div style={{ backgroundColor: '#e7f8fc' }} className="flex border-b border-slate-200 overflow-x-auto scrollbar-hide">
           <button 
             onClick={() => setActiveTab('students')}
             className={`px-8 py-4 text-sm font-bold transition-all whitespace-nowrap ${activeTab === 'students' ? 'text-slate-900 border-b-2 border-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
@@ -487,17 +574,49 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
           </div>
 
           {activeTab === 'students' && (
-            <div className="flex items-center gap-2 w-full md:w-auto">
-              <select 
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                className="px-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all bg-white text-sm font-medium"
-              >
-                <option value="All">All Status</option>
-                <option value="Logged In">Active</option>
-                <option value="Not Logged In">Pending</option>
-              </select>
-            </div>
+            <>
+              <div className="flex items-center gap-2 w-full md:w-auto">
+                <select 
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  className="px-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all bg-white text-sm font-medium"
+                >
+                  <option value="Logged In">Active</option>
+                  <option value="Not Logged In">Pending</option>
+                  <option value="Suspended">Suspended</option>
+                  <option value="All">All Status</option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2 w-full md:w-auto">
+                <select 
+                  value={classFilter}
+                  onChange={(e) => setClassFilter(e.target.value)}
+                  className="px-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all bg-white text-sm font-medium"
+                >
+                  <option value="All">All Classes/Courses</option>
+                  <option value="10th">School (10th)</option>
+                  <option value="Intermediate">Intermediate</option>
+                  <option value="Diploma">Diploma</option>
+                  <option value="B.Tech">B.Tech</option>
+                  <option value="Degree">Degree</option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2 w-full md:w-auto">
+                <select 
+                  value={yearFilter}
+                  onChange={(e) => setYearFilter(e.target.value)}
+                  className="px-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all bg-white text-sm font-medium"
+                >
+                  <option value="All">All Years</option>
+                  <option value="1st">1st Year</option>
+                  <option value="2nd">2nd Year</option>
+                  <option value="3rd">3rd Year</option>
+                  <option value="4th">4th Year</option>
+                </select>
+              </div>
+            </>
           )}
 
           {activeTab === 'applications' && (
@@ -526,10 +645,9 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                   <tr className="bg-slate-50 border-b border-slate-100">
                     <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">SID</th>
                     <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Student Details</th>
-                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Trust Branch</th>
-                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Academic Info</th>
-                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Signup Date</th>
-                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Status</th>
+                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider font-sans">Trust Branch</th>
+                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider font-sans">Class/Course</th>
+                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider font-sans max-w-[180px]">College / School Name</th>
                     <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider"></th>
                   </tr>
                 </thead>
@@ -570,24 +688,51 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                         <span className="text-sm font-medium text-slate-700">{student.trust_branch}</span>
                       </td>
                       <td className="px-6 py-6">
-                        <p className="text-sm font-medium text-slate-700">
-                          {student.college_name}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          {student.branch}
-                        </p>
+                        <span className="text-sm font-semibold text-slate-700 uppercase whitespace-nowrap">
+                          {(() => {
+                            const cs = student.class_standard || student.course_type || 'N/A';
+                            const lower = cs.toLowerCase();
+                            
+                            // Determine year digit
+                            let yearDigit = '';
+                            if (student.btech_year) {
+                              const y = student.btech_year.toLowerCase();
+                              if (y.includes('1')) yearDigit = '1';
+                              else if (y.includes('2')) yearDigit = '2';
+                              else if (y.includes('3')) yearDigit = '3';
+                              else if (y.includes('4')) yearDigit = '4';
+                            }
+                            
+                            // Re-format base course label
+                            let label = cs;
+                            if (lower === 'intermediater' || lower === 'intermediate') {
+                              label = 'INTERMEDIATE';
+                            } else if (lower === 'btech' || lower === 'b-tech') {
+                              label = 'B-TECH';
+                            } else if (lower === 'diploma 1st year') {
+                              label = 'DIPLOMA';
+                              if (!yearDigit) yearDigit = '1';
+                            } else if (lower === 'diploma') {
+                              label = 'DIPLOMA';
+                            } else if (lower === 'degree') {
+                              label = 'DEGREE';
+                            } else if (lower === '10th') {
+                              label = '10th Class';
+                            }
+
+                            if (yearDigit && ['intermediate', 'intermediater', 'diploma', 'degree', 'btech', 'b-tech'].some(x => lower.includes(x))) {
+                              return `${label} - ${yearDigit}`;
+                            }
+                            return label;
+                          })()}
+                        </span>
                       </td>
-                      <td className="px-6 py-6">
-                        <div className="flex items-center gap-2 text-slate-500">
-                          <Calendar className="w-4 h-4" />
-                          <span className="text-sm">{student.created_at ? new Date(student.created_at).toLocaleDateString() : 'N/A'}</span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-6">
-                        <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                          student.status === 'Pending' ? 'bg-orange-50 text-orange-600' : 'bg-emerald-50 text-emerald-600'
-                        }`}>
-                          {student.status || 'Active'}
+                      <td className="px-6 py-6 max-w-[180px]">
+                        <span 
+                          className="text-sm font-semibold text-slate-900 uppercase block whitespace-normal break-words line-clamp-3"
+                          title={student.btech_college || student.college_name || student.ssc_school || 'N/A'}
+                        >
+                          {student.btech_college || student.college_name || student.ssc_school || 'N/A'}
                         </span>
                       </td>
                       <td className="px-6 py-6 text-right">
@@ -1151,7 +1296,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
                   {/* Personal Information */}
                   <div className="space-y-6">
                     <div className="flex items-center gap-2 text-slate-400 mb-4">
@@ -1199,40 +1344,6 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                     </div>
                   </div>
 
-                  {/* Academic Information */}
-                  <div className="space-y-6">
-                    <div className="flex items-center gap-2 text-slate-400 mb-4">
-                      <GraduationCap className="w-4 h-4" />
-                      <span className="text-xs font-bold uppercase tracking-widest">Academic Details</span>
-                    </div>
-                    <div className="space-y-4">
-                      <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
-                        <p className="text-[10px] text-slate-400 font-bold uppercase mb-2">Current Course</p>
-                        <p className="text-sm font-bold text-slate-900 capitalize">{selectedStudent.course_type}</p>
-                        <p className="text-xs text-slate-600 mt-1">{selectedStudent.college_name}</p>
-                        <p className="text-xs text-slate-500">{selectedStudent.branch}</p>
-                        <p className="text-[10px] font-bold text-slate-400 mt-2">JOINED: {selectedStudent.year_of_joining}</p>
-                      </div>
-
-                      {selectedStudent.course_type === 'diploma' ? (
-                        <div className="p-4 bg-blue-50 rounded-2xl border border-blue-100">
-                          <p className="text-[10px] text-blue-400 font-bold uppercase mb-2">Diploma Info</p>
-                          <p className="text-sm font-bold text-blue-900">PIN: {selectedStudent.pin_number}</p>
-                          <p className="text-sm font-bold text-blue-900">Percentage: {selectedStudent.diploma_percentage}%</p>
-                        </div>
-                      ) : (
-                        <div className="p-4 bg-purple-50 rounded-2xl border border-purple-100">
-                          <p className="text-[10px] text-purple-400 font-bold uppercase mb-2">B.Tech Info</p>
-                          <p className="text-sm font-bold text-purple-900">{selectedStudent.btech_college}</p>
-                          <p className="text-xs text-purple-600">{selectedStudent.btech_branch} - {selectedStudent.btech_year} Year</p>
-                          {selectedStudent.btech_pin && (
-                            <p className="text-[10px] text-purple-400 mt-1">PIN: {selectedStudent.btech_pin}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
                   {/* SSC Details */}
                   <div className="space-y-6">
                     <div className="flex items-center gap-2 text-slate-400 mb-4">
@@ -1266,6 +1377,117 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                       </div>
                     </div>
                   </div>
+
+                  {/* Diploma or Intermediate */}
+                  {(() => {
+                    const isDiplomaPrior = selectedStudent.course_type === 'diploma' || 
+                      selectedStudent.university_name === 'diploma' || (
+                      selectedStudent.university_name !== 'intermediate' && 
+                      !!selectedStudent.pin_number && (
+                        selectedStudent.pin_number.toLowerCase().includes('lh') || 
+                        selectedStudent.pin_number.length > 8 ||
+                        (!!selectedStudent.branch && ['DECE', 'DCME', 'DME', 'DCE', 'DEEE'].some(b => selectedStudent.branch?.toUpperCase().includes(b)))
+                      )
+                    );
+                    const isBtechOrDegree = selectedStudent.course_type === 'btech' || selectedStudent.course_type === 'degree';
+                    
+                    return (
+                      <>
+                        <div className="space-y-6">
+                          <div className="flex items-center gap-2 text-slate-400 mb-4">
+                            <BookOpen className="w-4 h-4 text-blue-500" />
+                            <span className="text-xs font-extrabold uppercase tracking-widest text-slate-600">
+                              {isDiplomaPrior ? 'Diploma Details (Polytechnic)' : 'Intermediate Details (10+2)'}
+                            </span>
+                          </div>
+                          <div className="space-y-4">
+                            {(selectedStudent.college_name || selectedStudent.branch || selectedStudent.pin_number) ? (
+                              <div className="p-5 bg-blue-50/55 rounded-2xl border border-blue-100">
+                                <p className="text-xs font-bold text-slate-400 uppercase tracking-tight mb-1">
+                                  {isDiplomaPrior ? 'Diploma College Name' : 'Junior College Name'}
+                                </p>
+                                <p className="text-sm font-bold text-blue-950">{selectedStudent.college_name || 'N/A'}</p>
+                                
+                                <p className="text-xs font-bold text-slate-400 uppercase tracking-tight mt-3 mb-1">
+                                  {isDiplomaPrior ? 'Branch / Specialization' : 'Group (e.g. MPC, BiPC)'}
+                                </p>
+                                <p className="text-xs text-blue-800 font-semibold">{selectedStudent.branch || 'N/A'}</p>
+                                
+                                {selectedStudent.year_of_joining && (
+                                  <>
+                                    <p className="text-xs font-bold text-slate-400 uppercase tracking-tight mt-3 mb-0.5">Year of Joining</p>
+                                    <p className="text-[11px] font-bold text-slate-700">{selectedStudent.year_of_joining}</p>
+                                  </>
+                                )}
+                                {selectedStudent.pin_number && (
+                                  <>
+                                    <p className="text-xs font-bold text-slate-400 uppercase tracking-tight mt-3 mb-0.5">
+                                      {isDiplomaPrior ? 'Diploma Roll No (PIN)' : 'Hall Ticket Number'}
+                                    </p>
+                                    <p className="text-[11px] font-mono font-bold text-indigo-700">{selectedStudent.pin_number}</p>
+                                  </>
+                                )}
+                                {selectedStudent.diploma_percentage && (
+                                  <>
+                                    <p className="text-xs font-bold text-slate-400 uppercase tracking-tight mt-3 mb-0.5">
+                                      {isDiplomaPrior ? 'Aggregate percentage' : 'Intermediate score %'}
+                                    </p>
+                                    <p className="text-xs font-extrabold text-blue-700">{selectedStudent.diploma_percentage}%</p>
+                                  </>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="text-xs text-slate-400 italic p-4 bg-slate-50 rounded-xl border border-slate-100">Not Provided</div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Current course details (B-tech or Degree) */}
+                        {isBtechOrDegree && (
+                          <div className="space-y-6">
+                            <div className="flex items-center gap-2 text-slate-400 mb-4">
+                              <GraduationCap className="w-4 h-4 text-purple-500" />
+                              <span className="text-xs font-extrabold uppercase tracking-widest text-slate-600">
+                                {selectedStudent.course_type === 'btech' ? 'B-Tech UG Details' : 'Degree UG Details'}
+                              </span>
+                            </div>
+                            <div className="space-y-4">
+                              {(selectedStudent.btech_college || selectedStudent.btech_branch || selectedStudent.btech_pin) ? (
+                                <div className="p-5 bg-purple-50/55 rounded-2xl border border-purple-100">
+                                  <p className="text-xs font-bold text-slate-400 uppercase tracking-tight mb-1">
+                                    {selectedStudent.course_type === 'btech' ? 'B-Tech College Name' : 'Degree College Name'}
+                                  </p>
+                                  <p className="text-sm font-bold text-purple-950">{selectedStudent.btech_college || 'N/A'}</p>
+                                  
+                                  <p className="text-xs font-bold text-slate-400 uppercase tracking-tight mt-3 mb-1">
+                                    {selectedStudent.course_type === 'btech' ? 'Engineering Branch' : 'Course Group / Branch'}
+                                  </p>
+                                  <p className="text-xs text-purple-800 font-semibold">{selectedStudent.btech_branch || 'N/A'}</p>
+                                  
+                                  {selectedStudent.btech_year && (
+                                    <>
+                                      <p className="text-xs font-bold text-slate-400 uppercase tracking-tight mt-3 mb-0.5">Current Year of Study</p>
+                                      <p className="text-xs font-extrabold text-indigo-700">{selectedStudent.btech_year}</p>
+                                    </>
+                                  )}
+                                  {selectedStudent.btech_pin && (
+                                    <>
+                                      <p className="text-xs font-bold text-slate-400 uppercase tracking-tight mt-3 mb-0.5">
+                                        College PIN / Roll Number
+                                      </p>
+                                      <p className="text-[11px] font-mono font-bold text-purple-700">{selectedStudent.btech_pin}</p>
+                                    </>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="text-xs text-slate-400 italic p-4 bg-slate-50 rounded-xl border border-slate-100">Not Provided</div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -1339,7 +1561,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                       <input 
                         type="text" required
                         className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
-                        value={editingStudent.full_name}
+                        value={editingStudent.full_name || ''}
                         onChange={(e) => setEditingStudent({...editingStudent, full_name: e.target.value})}
                       />
                     </div>
@@ -1348,7 +1570,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                       <input 
                         type="text" required
                         className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
-                        value={editingStudent.father_name}
+                        value={editingStudent.father_name || ''}
                         onChange={(e) => setEditingStudent({...editingStudent, father_name: e.target.value})}
                       />
                     </div>
@@ -1405,7 +1627,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                       <input 
                         type="tel" required
                         className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
-                        value={editingStudent.mobile_number}
+                        value={editingStudent.mobile_number || ''}
                         onChange={(e) => setEditingStudent({...editingStudent, mobile_number: e.target.value})}
                       />
                     </div>
@@ -1414,7 +1636,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                       <input 
                         type="email" required
                         className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
-                        value={editingStudent.email}
+                        value={editingStudent.email || ''}
                         onChange={(e) => setEditingStudent({...editingStudent, email: e.target.value})}
                       />
                     </div>
@@ -1474,7 +1696,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                         type="number"
                         className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
                         value={editingStudent.ssc_year || ''}
-                        onChange={(e) => setEditingStudent({...editingStudent, ssc_year: parseInt(e.target.value)})}
+                        onChange={(e) => setEditingStudent({...editingStudent, ssc_year: e.target.value ? parseInt(e.target.value) : undefined})}
                       />
                     </div>
                     <div className="space-y-2">
@@ -1483,57 +1705,113 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                         type="number" step="0.01"
                         className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
                         value={editingStudent.ssc_percentage || ''}
-                        onChange={(e) => setEditingStudent({...editingStudent, ssc_percentage: parseFloat(e.target.value)})}
+                        onChange={(e) => setEditingStudent({...editingStudent, ssc_percentage: e.target.value ? parseFloat(e.target.value) : undefined})}
                       />
                     </div>
                   </div>
                 </div>
 
-                {/* Academic Details */}
+                {/* Academic Setting / Course Type */}
                 <div className="space-y-4">
                   <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <GraduationCap className="w-4 h-4 text-purple-500" />
-                    Academic Details
+                    Academic Settings
                   </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div className={`grid grid-cols-1 ${(() => {
+                    const cs = editingStudent.class_standard || '';
+                    const hasYear = cs !== '10th';
+                    return hasYear ? 'md:grid-cols-3' : 'md:grid-cols-2';
+                  })()} gap-6`}>
                     <div className="space-y-2">
-                      <label className="text-xs font-bold text-slate-400 uppercase">Course Type</label>
+                      <label className="text-xs font-bold text-slate-400 uppercase">Class / Course / Student Level</label>
                       <select 
-                        className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
-                        value={editingStudent.course_type || 'diploma'}
-                        onChange={(e) => setEditingStudent({...editingStudent, course_type: e.target.value as any})}
+                        className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium bg-white"
+                        value={(() => {
+                          const cs = editingStudent.class_standard;
+                          if (cs) {
+                            if (cs === 'btech') return 'b-tech';
+                            if (cs === 'intermediate') return 'intermediater';
+                            return cs;
+                          }
+                          const ct = editingStudent.course_type;
+                          if (ct) {
+                            if (ct === 'btech') return 'b-tech';
+                            if (ct === 'intermediate') return 'intermediater';
+                            return ct;
+                          }
+                          return 'diploma';
+                        })()}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          let ct: 'diploma' | 'btech' | 'intermediate' | 'degree' = 'diploma';
+                          if (val === 'b-tech') {
+                            ct = 'btech';
+                            setUgQualType('btech');
+                          } else if (val === 'intermediater') {
+                            ct = 'intermediate';
+                            setPriorQualType('intermediate');
+                          } else if (val === 'degree') {
+                            ct = 'degree';
+                            setUgQualType('degree');
+                          } else if (val === 'diploma' || val === 'diploma 1st year') {
+                            ct = 'diploma';
+                            setPriorQualType('diploma');
+                          }
+                          setEditingStudent({
+                            ...editingStudent,
+                            class_standard: val,
+                            course_type: ct
+                          });
+                        }}
                       >
+                        <option value="10th">10th Class</option>
+                        <option value="diploma 1st year">Diploma 1st Year</option>
                         <option value="diploma">Diploma</option>
-                        <option value="btech">B.Tech</option>
+                        <option value="intermediater">Intermediate</option>
+                        <option value="b-tech">B-Tech</option>
+                        <option value="degree">Degree</option>
                       </select>
                     </div>
-                    <div className="space-y-2">
-                      <label className="text-xs font-bold text-slate-400 uppercase">College Name</label>
-                      <input 
-                        type="text" required
-                        className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
-                        value={editingStudent.college_name}
-                        onChange={(e) => setEditingStudent({...editingStudent, college_name: e.target.value})}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-xs font-bold text-slate-400 uppercase">Branch</label>
-                      <input 
-                        type="text" required
-                        className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
-                        value={editingStudent.branch}
-                        onChange={(e) => setEditingStudent({...editingStudent, branch: e.target.value})}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-xs font-bold text-slate-400 uppercase">Joining Year</label>
-                      <input 
-                        type="number" required
-                        className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
-                        value={editingStudent.year_of_joining || ''}
-                        onChange={(e) => setEditingStudent({...editingStudent, year_of_joining: parseInt(e.target.value)})}
-                      />
-                    </div>
+                    {(() => {
+                      const cs = editingStudent.class_standard || '';
+                      const ct = editingStudent.course_type || '';
+                      
+                      const currentLevel = (() => {
+                        if (cs) {
+                          if (cs === 'btech') return 'b-tech';
+                          if (cs === 'intermediate') return 'intermediater';
+                          return cs;
+                        }
+                        if (ct) {
+                          if (ct === 'btech') return 'b-tech';
+                          if (ct === 'intermediate') return 'intermediater';
+                          return ct;
+                        }
+                        return 'diploma';
+                      })();
+
+                      if (currentLevel === '10th') return null;
+
+                      return (
+                        <div className="space-y-2">
+                          <label className="text-xs font-bold text-slate-400 uppercase">Current Year of Study</label>
+                          <select 
+                            className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium bg-white"
+                            value={editingStudent.btech_year || '1st'}
+                            onChange={(e) => setEditingStudent({...editingStudent, btech_year: e.target.value})}
+                          >
+                            <option value="1st">1st Year</option>
+                            <option value="2nd">2nd Year</option>
+                            {['diploma', 'b-tech', 'degree', 'diploma 1st year'].includes(currentLevel) && (
+                              <option value="3rd">3rd Year</option>
+                            )}
+                            {['b-tech', 'degree'].includes(currentLevel) && (
+                              <option value="4th">4th Year</option>
+                            )}
+                          </select>
+                        </div>
+                      );
+                    })()}
                     <div className="space-y-2">
                       <label className="text-xs font-bold text-slate-400 uppercase">Status</label>
                       <select 
@@ -1547,43 +1825,145 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                       </select>
                     </div>
                   </div>
+                </div>
 
-                  {editingStudent.course_type === 'diploma' ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-4 bg-blue-50 rounded-2xl border border-blue-100">
-                      <div className="space-y-2">
-                        <label className="text-xs font-bold text-blue-400 uppercase">PIN Number</label>
-                        <input 
-                          type="text"
-                          className="w-full px-4 py-3 rounded-xl border border-blue-200 focus:border-blue-900 outline-none transition-all font-medium"
-                          value={editingStudent.pin_number || ''}
-                          onChange={(e) => setEditingStudent({...editingStudent, pin_number: e.target.value})}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <label className="text-xs font-bold text-blue-400 uppercase">Diploma %</label>
-                        <input 
-                          type="number" step="0.01"
-                          className="w-full px-4 py-3 rounded-xl border border-blue-200 focus:border-blue-900 outline-none transition-all font-medium"
-                          value={editingStudent.diploma_percentage || ''}
-                          onChange={(e) => setEditingStudent({...editingStudent, diploma_percentage: parseFloat(e.target.value)})}
-                        />
-                      </div>
+                {/* Diploma or Intermediate Details */}
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                    <h3 className="text-sm font-bold text-slate-950 flex items-center gap-2">
+                      <BookOpen className="w-4 h-4 text-blue-500" />
+                      <span>{priorQualType === 'diploma' ? 'Diploma Details (Polytechnic)' : 'Intermediate Details (10+2)'}</span>
+                    </h3>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Level:</span>
+                      <select 
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold focus:border-blue-500 outline-none bg-white text-slate-700 shadow-sm transition-all"
+                        value={priorQualType}
+                        onChange={(e) => {
+                          const val = e.target.value as 'diploma' | 'intermediate';
+                          setPriorQualType(val);
+                          if (editingStudent.course_type === 'diploma' || editingStudent.course_type === 'intermediate') {
+                            setEditingStudent({ 
+                              ...editingStudent, 
+                              course_type: val,
+                              class_standard: val === 'intermediate' ? 'intermediater' : 'diploma',
+                              university_name: val
+                            });
+                          } else {
+                            setEditingStudent({
+                              ...editingStudent,
+                              university_name: val
+                            });
+                          }
+                        }}
+                      >
+                        <option value="intermediate">Intermediate (10+2)</option>
+                        <option value="diploma">Diploma (Polytechnic)</option>
+                      </select>
                     </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-4 bg-purple-50 rounded-2xl border border-purple-100">
+                  </div>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6 p-5 bg-blue-50/50 rounded-2xl border border-blue-100">
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-blue-500 uppercase">
+                        {priorQualType === 'diploma' ? 'Diploma College Name' : 'Intermediate Junior College'}
+                      </label>
+                      <input 
+                        type="text"
+                        className="w-full px-4 py-3 rounded-xl border border-blue-200 focus:border-blue-900 outline-none transition-all font-medium bg-white text-sm"
+                        value={editingStudent.college_name || ''}
+                        onChange={(e) => setEditingStudent({...editingStudent, college_name: e.target.value})}
+                        placeholder={priorQualType === 'diploma' ? 'Enter Diploma college name' : 'Enter Junior college name'}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-blue-500 uppercase">
+                        {priorQualType === 'diploma' ? 'Diploma Branch' : 'Group (e.g. MPC, BiPC)'}
+                      </label>
+                      <input 
+                        type="text"
+                        className="w-full px-4 py-3 rounded-xl border border-blue-200 focus:border-blue-900 outline-none transition-all font-medium bg-white text-sm"
+                        value={editingStudent.branch || ''}
+                        onChange={(e) => setEditingStudent({...editingStudent, branch: e.target.value})}
+                        placeholder={priorQualType === 'diploma' ? 'e.g. DCME, DECE' : 'e.g. MPC, BiPC, CEC'}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-blue-500 uppercase">
+                        {priorQualType === 'diploma' ? 'Diploma PIN/Roll No' : 'Hall Ticket Number'}
+                      </label>
+                      <input 
+                        type="text"
+                        className="w-full px-4 py-3 rounded-xl border border-blue-200 focus:border-blue-900 outline-none transition-all font-medium bg-white text-sm"
+                        value={editingStudent.pin_number || ''}
+                        onChange={(e) => setEditingStudent({...editingStudent, pin_number: e.target.value})}
+                        placeholder="Enter roll number/PIN"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-blue-500 uppercase">Year of Joining</label>
+                      <input 
+                        type="number"
+                        className="w-full px-4 py-3 rounded-xl border border-blue-200 focus:border-blue-900 outline-none transition-all font-medium bg-white text-sm"
+                        value={editingStudent.year_of_joining || ''}
+                        onChange={(e) => setEditingStudent({...editingStudent, year_of_joining: e.target.value ? parseInt(e.target.value) : undefined})}
+                        placeholder="e.g. 2022"
+                      />
+                    </div>
+                    <div className="space-y-2 col-span-2">
+                      <label className="text-xs font-bold text-blue-500 uppercase">
+                        {priorQualType === 'diploma' ? 'Aggregate Percentage' : 'Intermediate Marks %'}
+                      </label>
+                      <input 
+                        type="number" step="0.01"
+                        className="w-full px-4 py-3 rounded-xl border border-blue-200 focus:border-blue-900 outline-none transition-all font-medium bg-white text-sm"
+                        value={editingStudent.diploma_percentage || ''}
+                        onChange={(e) => setEditingStudent({...editingStudent, diploma_percentage: e.target.value ? parseFloat(e.target.value) : undefined})}
+                        placeholder="e.g. 85.50"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* B-Tech or Degree Details (Only visible for B-Tech or Degree/UG categories) */}
+                {(editingStudent.course_type === 'btech' || editingStudent.course_type === 'degree') && (
+                  <div className="space-y-4 pt-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                      <h3 className="text-sm font-bold text-slate-950 flex items-center gap-2">
+                        <GraduationCap className="w-4 h-4 text-purple-500" />
+                        <span>{ugQualType === 'btech' ? 'B-Tech UG Details' : 'Degree UG Details'}</span>
+                      </h3>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-5 bg-purple-50/50 rounded-2xl border border-purple-100">
                       <div className="space-y-2">
-                        <label className="text-xs font-bold text-purple-400 uppercase">B.Tech College</label>
+                        <label className="text-xs font-bold text-purple-500 uppercase">
+                          {ugQualType === 'btech' ? 'B-Tech College Name' : 'Degree College Name'}
+                        </label>
                         <input 
                           type="text"
-                          className="w-full px-4 py-3 rounded-xl border border-purple-200 focus:border-purple-900 outline-none transition-all font-medium"
+                          className="w-full px-4 py-3 rounded-xl border border-purple-200 focus:border-purple-900 outline-none transition-all font-medium bg-white text-sm"
                           value={editingStudent.btech_college || ''}
                           onChange={(e) => setEditingStudent({...editingStudent, btech_college: e.target.value})}
+                          placeholder={ugQualType === 'btech' ? 'Enter B.Tech college name' : 'Enter Degree college name'}
                         />
                       </div>
                       <div className="space-y-2">
-                        <label className="text-xs font-bold text-purple-400 uppercase">Current Year</label>
+                        <label className="text-xs font-bold text-purple-500 uppercase">
+                          {ugQualType === 'btech' ? 'Branch (e.g. CSE, ECE)' : 'Course / Group (e.g. B.Com, B.Sc)'}
+                        </label>
+                        <input 
+                          type="text"
+                          className="w-full px-4 py-3 rounded-xl border border-purple-200 focus:border-purple-900 outline-none transition-all font-medium bg-white text-sm"
+                          value={editingStudent.btech_branch || ''}
+                          onChange={(e) => setEditingStudent({...editingStudent, btech_branch: e.target.value})}
+                          placeholder={ugQualType === 'btech' ? 'e.g. Computer Science' : 'e.g. B.Sc Electronics'}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-bold text-purple-500 uppercase">Current Year of Study</label>
                         <select 
-                          className="w-full px-4 py-3 rounded-xl border border-purple-200 focus:border-purple-900 outline-none transition-all font-medium"
+                          className="w-full px-4 py-3 rounded-xl border border-purple-200 focus:border-purple-900 outline-none transition-all font-medium bg-white text-sm"
                           value={editingStudent.btech_year || '1st'}
                           onChange={(e) => setEditingStudent({...editingStudent, btech_year: e.target.value})}
                         >
@@ -1591,29 +1971,24 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                           <option value="2nd">2nd Year</option>
                           <option value="3rd">3rd Year</option>
                           <option value="4th">4th Year</option>
+                          <option value="N/A">N/A</option>
                         </select>
                       </div>
                       <div className="space-y-2">
-                        <label className="text-xs font-bold text-purple-400 uppercase">B.Tech Branch</label>
+                        <label className="text-xs font-bold text-purple-500 uppercase">
+                          {ugQualType === 'btech' ? 'B-Tech PIN / Roll number' : 'UG University Serial/PIN'}
+                        </label>
                         <input 
                           type="text"
-                          className="w-full px-4 py-3 rounded-xl border border-purple-200 focus:border-purple-900 outline-none transition-all font-medium"
-                          value={editingStudent.btech_branch || ''}
-                          onChange={(e) => setEditingStudent({...editingStudent, btech_branch: e.target.value})}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <label className="text-xs font-bold text-purple-400 uppercase">B.Tech Pin Number</label>
-                        <input 
-                          type="text"
-                          className="w-full px-4 py-3 rounded-xl border border-purple-200 focus:border-purple-900 outline-none transition-all font-medium"
+                          className="w-full px-4 py-3 rounded-xl border border-purple-200 focus:border-purple-900 outline-none transition-all font-medium bg-white text-sm"
                           value={editingStudent.btech_pin || ''}
                           onChange={(e) => setEditingStudent({...editingStudent, btech_pin: e.target.value})}
+                          placeholder="Enter PIN / Enrollment number"
                         />
                       </div>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 <div className="flex gap-4 pt-6">
                   <button 

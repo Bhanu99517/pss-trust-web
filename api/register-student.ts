@@ -80,6 +80,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         btech_year: formData.btechYear,
         btech_branch: formData.btechBranch,
         btech_pin: formData.btechPin,
+        university_name: formData.universityName || null,
       }]);
 
     if (dbError) {

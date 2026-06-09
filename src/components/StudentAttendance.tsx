@@ -220,10 +220,10 @@ export default function StudentAttendance({ onBack }: StudentAttendanceProps) {
                     </div>
                     <div className="mt-4">
                       <p className="text-sm font-medium text-slate-700">
-                        {student.course_type === 'diploma' ? student.college_name : student.btech_college}
+                        {(student.course_type === 'diploma' || student.course_type === 'intermediate') ? student.college_name : student.btech_college}
                       </p>
                       <p className="text-xs text-slate-500">
-                        {student.course_type === 'diploma' ? student.branch : student.btech_branch} ({student.course_type?.toUpperCase()})
+                        {(student.course_type === 'diploma' || student.course_type === 'intermediate') ? student.branch : student.btech_branch} ({student.course_type?.toUpperCase()})
                       </p>
                     </div>
                   </div>

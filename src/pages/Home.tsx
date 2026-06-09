@@ -92,8 +92,91 @@ export default function Home() {
       </section>
 
       {/* About Us Section */}
-      <section id="about" className="py-16 lg:py-24 px-6 lg:px-8 max-w-7xl mx-auto">
-        <div className="grid lg:grid-cols-2 gap-10 lg:gap-16 items-center">
+      <section id="about" className="py-16 lg:py-24 px-6 lg:px-8 max-w-7xl mx-auto flex flex-col gap-12 lg:gap-16">
+        {/* What's New Program Card - Full Width */}
+        <div id="whats-new-card" className="relative text-left w-full py-6 lg:py-8 px-0 sm:pl-[45px] sm:pr-[45px] mx-0">
+          <h3 className="text-xl lg:text-3xl font-bold text-teal-800 tracking-tight mb-6 text-center">
+            What's New – School + Shiksha Setu Program
+          </h3>
+          
+          <ul className="space-y-4 text-sm lg:text-base text-slate-700 leading-relaxed list-none pl-0 text-justify">
+            <li className="flex gap-2.5 items-start">
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-500 mt-2 shrink-0" />
+              <span>
+                PSS Trust proudly marks <strong className="font-semibold text-slate-900">23 years of service</strong> in supporting underprivileged children through education and long-term career guidance. As a registered NGO (Reg. No: 95/2003), our work focuses on helping students—especially girls—complete their school education successfully and move toward higher studies or skill-based careers that lead to stable livelihoods.
+              </span>
+            </li>
+            <li className="flex gap-2.5 items-start">
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-500 mt-2 shrink-0" />
+              <span>
+                To strengthen this mission, we have launched the <strong className="font-semibold text-teal-900">PSS Trust – School + Shiksha Setu Program</strong> for <span className="font-semibold text-teal-950 underline decoration-teal-500/50">9th and 10th-grade students</span> studying in government schools. This program is designed to improve academic performance, reduce dropouts, and guide students in making informed decisions about their future.
+              </span>
+            </li>
+            <li className="flex gap-2.5 items-start">
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-500 mt-2 shrink-0" />
+              <span>
+                Under this initiative, students receive <strong className="font-semibold text-slate-900">daily homework assistance and academic support</strong> to reinforce what they learn in school. Trained volunteers work closely with students to clarify doubts, improve understanding, and build confidence in key subjects. All activities are carried out under the guidance of school authorities to ensure quality and consistency.
+              </span>
+            </li>
+            <li className="flex gap-2.5 items-start">
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-500 mt-2 shrink-0" />
+              <span>
+                In addition to academic support, the program provides <strong className="font-semibold text-slate-950">career guidance and counseling</strong>. Students are encouraged to explore technical and vocational pathways such as polytechnic courses after their SSC exams. PSS Trust also supports eligible students with <strong className="font-semibold text-slate-900">entrance exam guidance, study materials, coaching assistance, and mentoring</strong> to help them continue their education without financial burden.
+              </span>
+            </li>
+            <li className="flex gap-2.5 items-start">
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-500 mt-2 shrink-0" />
+              <span>
+                The program further supports students beyond school by offering <strong className="font-semibold text-slate-900">continued academic guidance, skill development, and placement-oriented support</strong>, helping them progress toward engineering education or suitable employment opportunities.
+              </span>
+            </li>
+            <li className="flex gap-2.5 items-start">
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-500 mt-2 shrink-0" />
+              <span>
+                Through the PSS Program, PSS Trust continues its commitment to creating <strong className="font-semibold text-slate-900">equal educational opportunities and building brighter futures</strong> for children from underserved communities.
+              </span>
+            </li>
+          </ul>
+
+          {/* Divider */}
+          <hr className="my-10 lg:my-12 border-slate-200" />
+
+          {/* Award Section */}
+          <div className="space-y-6">
+            <h4 className="text-lg lg:text-2xl font-bold text-[#15803d] text-center italic tracking-tight font-sans">
+              "Sant Eshwer Samman 2025 – Best Social Service Award"
+            </h4>
+            
+            <div className="space-y-4 text-sm lg:text-base text-slate-700 leading-relaxed text-justify max-w-5xl mx-auto">
+              <p>
+                I am truly humbled and deeply grateful to receive the <strong className="font-semibold text-rose-600">"Sant Eshwer Samman 2025 – Best Social Service Award"</strong> for our work in empowering BPL (Below Poverty Line) children through education and support.
+              </p>
+              
+              <p className="italic font-medium text-slate-800 border-l-2 border-teal-500 pl-4 py-1 text-left">
+                This honor belongs not just to me, but to every single person who believed in our mission — our dedicated volunteers, kind-hearted donors, passionate mentors, and the countless well-wishers who have walked this journey with us.
+              </p>
+              
+              <p>
+                When I founded PSS Trust, My vision was simple yet powerful — no child should be denied the right to education because of their circumstances. Today, seeing hundreds of young lives shine brighter is a reminder that compassion can transform communities.
+              </p>
+              
+              <p>
+                This award is a milestone, not a destination. It fuels our commitment to reach more children, open more doors of opportunity, and build a future where every child can dream fearlessly and achieve boundlessly.
+              </p>
+              
+              <p>
+                I extend my heartfelt gratitude to everyone who has supported us. Together, we are not just offering help — we are igniting hope.
+              </p>
+            </div>
+
+            <div className="text-right pt-4 max-w-5xl mx-auto">
+              <p className="font-bold text-slate-900 font-sans text-base lg:text-lg mb-0.5">– Potukuchi Srinivas</p>
+              <p className="text-sm lg:text-base text-slate-500 font-medium italic">Chairman & Founder</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid lg:grid-cols-2 gap-10 lg:gap-16 items-center px-0 sm:pl-[45px] sm:pr-[45px]">
           <div className="relative mt-8 lg:mt-0 group">
             <div className="bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-100 relative aspect-[4/3]">
               <AnimatePresence mode="wait">
@@ -148,23 +231,13 @@ export default function Home() {
           <div>
             <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-indigo-900 mb-6 lg:mb-8">About PSS Trust</h2>
 
-            <div className="space-y-4 lg:space-y-6 text-sm lg:text-base text-slate-600 leading-relaxed">
+            <div className="space-y-4 lg:space-y-6 text-sm lg:text-base text-slate-600 leading-relaxed text-justify">
               <p>
-                Potukuchi Somasundara Social Welfare and Charitable Trust (PSS Trust) is a registered Non-Governmental Organization (Reg No: 95/2003) established on August 15, 2003. Founded by Dr. (H.C) P. Srinivas in honor of his father, the late P. Somasundara Sastry—a distinguished recipient of the National Best Teacher Award from Andhra Pradesh—the Trust is dedicated to continuing his legacy of educational excellence and social service.
+                PSS Trust (NGO) <strong className="font-bold text-slate-900">“POTUKUCHI SOMASUNDARA SOCIAL WELFARE AND CHARITABLE TRUST , (Reg No: 95/2003)</strong> established in august 15, 2003. by Mr. Dr (H.C) P Srinivas on the name of his father P Somasundara Sastry( National award best Teacher awardee from AP)
               </p>
               <p>
-                Our primary focus is on children from families living below the poverty line, including children of migrant workers and daily wagers. These students often face significant socio-economic barriers that hinder their pursuit of secondary and higher education. Without timely intervention, these challenges lead to high dropout rates among boys and early marriages among girls, perpetuating a cycle of poverty. PSS Trust steps in to bridge these gaps, providing the necessary support and mentorship to ensure every child has the opportunity to reach their full potential.
+                Children from many Below Poverty Line families, migrant workers and daily wagers who study in government schools face several challenges to continue their secondary school and college education. The growing economic and cultural gaps in the society do not allow them to rise above their conditions. Boys keep dropping off from schools and work on meagre wages and girls keep getting married at early ages. These conditions either continue or keep worsening for generations unless there is intervention by the Civil Societies.
               </p>
-              <p>
-                Over the past two decades, PSS Trust has evolved into a beacon of hope for thousands of students. We don't just provide financial aid; we offer a comprehensive support system that includes counseling, skill development, and career guidance, ensuring our students are not just educated, but also employable and empowered. Our mission is to transform BPL families from beneficiaries of government subsidies into dignified, tax-paying citizens through quality education and sustainable employment.
-              </p>
-            </div>
-
-            <div className="mt-8 lg:mt-12">
-              <h3 className="text-lg lg:text-xl font-bold text-slate-900 mb-4">Our Mission:</h3>
-              <div className="bg-indigo-50 border-l-4 border-indigo-600 p-5 lg:p-6 rounded-r-xl italic text-indigo-900 text-base lg:text-lg">
-                "The Vision and the Mission of the PSS Trust is to transform the BPL families who remain as beneficiaries of the Government subsidies to dignified Tax paying civilians through education and employment."
-              </div>
             </div>
           </div>
         </div>
