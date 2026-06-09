@@ -15,7 +15,7 @@ const stories = [
     package: "20 LPA",
     siblings: "1 Elder brother physically handicapped",
     maritalStatus: "Married, Husband working as Software Engineer",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/4021ddde-2b5a-4ce1-8c4a-368cad12e11b.png"
+    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/1fcc1b20-9186-413b-9a4b-886a523f479f.png"
   },
   {
     // 2
