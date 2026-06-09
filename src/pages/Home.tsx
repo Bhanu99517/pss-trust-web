@@ -52,7 +52,7 @@ export default function Home() {
   return (
     <div className="bg-white">
       {/* Hero Section */}
-      <section id="home" className="relative pt-12 lg:pt-20 pb-20 lg:pb-32 px-6 lg:px-8 bg-slate-50 overflow-hidden">
+      <section id="home" className="relative pt-12 lg:pt-20 pb-20 lg:pb-32 px-6 lg:px-8 bg-slate-50 overflow-hidden" style={{ paddingTop: '30px', paddingLeft: '35px', paddingRight: '35px', paddingBottom: '45px' }}>
         <img
           src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/7173b553-2c48-4f0a-9338-6c5ee1e3814d/3bb4fa2b-b035-434f-b680-e519beab1a0c.png"
           alt="bg"
@@ -92,7 +92,7 @@ export default function Home() {
       </section>
 
       {/* About Us Section */}
-      <section id="about" className="py-16 lg:py-24 px-6 lg:px-8 max-w-7xl mx-auto flex flex-col gap-12 lg:gap-16">
+      <section id="about" className="py-16 lg:py-24 px-6 lg:px-8 max-w-7xl mx-auto flex flex-col gap-12 lg:gap-16" style={{ paddingTop: '25px' }}>
         {/* What's New Program Card - Full Width */}
         <div id="whats-new-card" className="relative text-left w-full py-6 lg:py-8 px-0 sm:pl-[45px] sm:pr-[45px] mx-0">
           <h3 className="text-xl lg:text-3xl font-bold text-teal-800 tracking-tight mb-6 text-center">
