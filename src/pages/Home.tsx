@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { CheckCircle2, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CheckCircle2, ArrowRight, ChevronLeft, ChevronRight, BookOpen, Image } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 const About = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/aff82b67-7639-4645-833e-b9d51e5441e6.jpg";
@@ -243,50 +243,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Impact Section */}
-      <section id="impact" className="py-16 lg:py-24 bg-slate-50 px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto">
-          <div className="mb-10 lg:mb-16">
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-indigo-900 mb-2">Our Impact</h2>
-            <p className="text-sm lg:text-base text-slate-500 font-medium">Let the Numbers Speak</p>
-          </div>
 
-          <div className="grid lg:grid-cols-3 gap-6 lg:gap-8">
-            <div className="lg:col-span-2 grid sm:grid-cols-2 gap-4 lg:gap-6">
-              {stats.map((stat, idx) => (
-                <motion.div 
-                  key={idx}
-                  whileHover={{ y: -5 }}
-                  className="bg-white p-6 lg:p-8 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between"
-                >
-                  <div>
-                    <span className={`text-3xl sm:text-4xl lg:text-5xl font-bold ${stat.color} block mb-3 lg:mb-4`}>{stat.number}</span>
-                    <div className="w-10 lg:w-12 h-1 bg-orange-400 mb-4 lg:mb-6"></div>
-                    <p className="text-sm lg:text-base text-slate-700 font-medium leading-snug">{stat.label}</p>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-
-            <div className="bg-white p-6 lg:p-8 rounded-2xl shadow-sm border border-slate-100">
-              <h3 className="text-lg lg:text-xl font-bold text-indigo-900 mb-6 lg:mb-8">Our Support Services</h3>
-              <ul className="space-y-4 lg:space-y-6">
-                {supportServices.map((service, idx) => (
-                  <li key={idx} className="flex items-start gap-3 lg:gap-4">
-                    <CheckCircle2 className="w-5 h-5 lg:w-6 lg:h-6 text-indigo-600 shrink-0" />
-                    <span className="text-sm lg:text-base text-slate-700 font-medium">{service}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-8 pt-6 border-t border-slate-100">
-                <p className="text-xs lg:text-sm text-slate-500 italic">
-                  * All services are provided free of cost to eligible students from BPL families.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
 
       {/* Student Prospects Section */}
@@ -294,17 +251,17 @@ export default function Home() {
         <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-slate-900 mb-8 lg:mb-12">Student Prospects at the Trust</h2>
         
         <div className="bg-white rounded-3xl border border-slate-200 shadow-xl p-6 lg:p-12">
-          <div className="grid lg:grid-cols-2 gap-10 lg:gap-16">
-            <div>
+          <div className="grid lg:flex lg:flex-row gap-10 lg:gap-0">
+            <div className="lg:w-[721.2px] lg:mr-[-130px]">
               <h3 className="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900 mb-6 lg:mb-8 text-center lg:text-left">
                 8 Year Career Path for Technical Education
               </h3>
               <div className="flex flex-col sm:flex-row gap-6 lg:gap-8 items-center lg:items-start">
                 <div className="w-full sm:w-1/2 bg-slate-50 rounded-xl p-3 lg:p-4 border border-slate-200">
-                  <img src="https://v0-ngo-app-for-studies.vercel.app/images/screenshot-202025-11-29-20163334.png" alt="Career Path Diagram" className="w-full rounded-lg shadow-sm" referrerPolicy="no-referrer" />
+                  <img src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/3e32886a-6972-4c5d-a1e0-b718434e1850.png" alt="Career Path Diagram" className="w-full rounded-lg shadow-sm" referrerPolicy="no-referrer" />
                 </div>
                 <div className="w-full sm:w-1/2">
-                  <ul className="space-y-3 lg:space-y-4 text-sm lg:text-base text-slate-700 font-medium">
+                  <ul className="space-y-3 lg:space-y-4 text-sm lg:text-base text-slate-700 font-medium lg:text-left">
                     <li className="flex items-start gap-2 lg:gap-3">
                       <div className="w-1.5 h-1.5 lg:w-2 lg:h-2 rounded-full bg-slate-900 mt-2 shrink-0"></div>
                       <span><span className="font-bold">9th Class</span> – Enrollment with Trust– Focus on Basics</span>
@@ -338,39 +295,203 @@ export default function Home() {
               </div>
             </div>
 
-            <div>
+            <div className="lg:w-[370.2px] lg:pl-0 lg:ml-[151px]">
               <h3 className="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900 mb-6 lg:mb-8 text-center lg:text-left">
-                Skill Development path
+                Our Support Services
               </h3>
-              <div className="space-y-6 lg:space-y-8">
-                <div>
-                  <h4 className="text-lg lg:text-xl font-bold text-slate-900 mb-2 lg:mb-3">1. Health Sector</h4>
-                  <ul className="ml-5 lg:ml-6 space-y-1 lg:space-y-2 text-sm lg:text-base text-slate-700 font-medium list-decimal">
-                    <li>Multipurpose Health Workers</li>
-                    <li>Medical Lab Technician</li>
-                    <li>Pharmatech</li>
-                  </ul>
-                </div>
-                <div>
-                  <h4 className="text-lg lg:text-xl font-bold text-slate-900 mb-2 lg:mb-3">2. Computer Courses</h4>
-                  <ul className="ml-5 lg:ml-6 space-y-1 lg:space-y-2 text-sm lg:text-base text-slate-700 font-medium list-decimal">
-                    <li>Animation and multimedia</li>
-                  </ul>
-                </div>
-                <div>
-                  <h4 className="text-lg lg:text-xl font-bold text-slate-900 mb-2 lg:mb-3">3. Automobile</h4>
-                  <ul className="ml-5 lg:ml-6 space-y-1 lg:space-y-2 text-sm lg:text-base text-slate-700 font-medium list-decimal">
-                    <li>Driver careers</li>
-                  </ul>
-                </div>
-                <div>
-                  <h4 className="text-lg lg:text-xl font-bold text-slate-900 mb-2 lg:mb-3">4. Technicians</h4>
-                  <ul className="ml-5 lg:ml-6 space-y-1 lg:space-y-2 text-sm lg:text-base text-slate-700 font-medium list-decimal">
-                    <li>Plumbing</li>
-                    <li>Electrical technicians</li>
-                  </ul>
+              <div className="bg-slate-50 rounded-2xl p-6 lg:p-8 border border-slate-100">
+                <ul className="space-y-4 lg:space-y-6">
+                  {supportServices.map((service, idx) => (
+                    <li key={idx} className="flex items-start gap-3 lg:gap-4">
+                      <CheckCircle2 className="w-5 h-5 lg:w-6 lg:h-6 text-indigo-600 shrink-0" />
+                      <span className="text-sm lg:text-base text-slate-700 font-medium">{service}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-8 pt-6 border-t border-slate-200">
+                  <p className="text-xs lg:text-sm text-slate-500 italic">
+                    * All services are provided free of cost to eligible students from BPL families.
+                  </p>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Shortcuts to Success Stories & Gallery */}
+      <section className="py-16 lg:py-20 bg-slate-50 px-6 lg:px-8 border-t border-slate-100">
+        <div className="max-w-7xl mx-auto">
+          <div className="text-center max-w-3xl mx-auto mb-12 lg:mb-16">
+            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-slate-900 mb-4">
+              Transforming Lives & Nurturing Dreams
+            </h2>
+            <p className="text-sm lg:text-base text-slate-500 font-medium">
+              Explore the real stories of resilience and browse through the memorable moments of the lives we touch.
+            </p>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-8 lg:gap-12">
+            {/* Success Stories Card */}
+            <div 
+              className="bg-white rounded-3xl border border-slate-200 shadow-lg p-8 lg:p-10 flex flex-col justify-between"
+            >
+              <div>
+                <div className="w-12 h-12 rounded-2xl bg-indigo-50 flex items-center justify-center mb-6 text-indigo-600">
+                  <BookOpen className="w-6 h-6" />
+                </div>
+                <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mb-3">
+                  Success Stories
+                </h3>
+                <p className="text-sm lg:text-base text-slate-600 leading-relaxed mb-6 text-justify">
+                  Discover how our comprehensive support has empowered children from daily wager and BPL families to triumph over adversity. Read inspiring accounts of students who pursued technical educations, secured prestigious placements, and lifted their families into a dignified life of self-reliance.
+                </p>
+
+                {/* Example Showcase */}
+                <div className="mt-6 mb-8 border border-indigo-100/60 bg-gradient-to-tr from-slate-50 to-indigo-50/30 rounded-2xl p-4 flex gap-4 items-center">
+                  <img 
+                    src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/4021ddde-2b5a-4ce1-8c4a-368cad12e11b.png" 
+                    alt="Akula Kalyani" 
+                    className="w-14 h-14 rounded-xl object-cover border border-slate-100 shadow-sm shrink-0"
+                    referrerPolicy="no-referrer"
+                  />
+                  <div>
+                    <h4 className="font-bold text-slate-800 text-xs sm:text-sm">Featured Alumna: Akula Kalyani</h4>
+                    <p className="text-[11px] sm:text-xs text-indigo-600 font-semibold mb-0.5">Software Engineer 2 @ Xilinx (20 LPA)</p>
+                    <p className="text-[11px] text-slate-500 line-clamp-1">Studied 9th to B.Tech with Trust support. Father: Security Guard.</p>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <Link 
+                  to="/success-stories" 
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-md shadow-indigo-600/10 hover:shadow-lg hover:shadow-indigo-600/20 active:translate-y-0.5 transition-all"
+                >
+                  <span>View More Stories</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Gallery Card */}
+            <div 
+              className="bg-white rounded-3xl border border-slate-200 shadow-lg p-8 lg:p-10 flex flex-col justify-between"
+            >
+              <div>
+                <div className="w-12 h-12 rounded-2xl bg-teal-50 flex items-center justify-center mb-6 text-teal-600">
+                  <Image className="w-6 h-6" />
+                </div>
+                <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mb-3">
+                  Our Gallery
+                </h3>
+                <p className="text-sm lg:text-base text-slate-600 leading-relaxed mb-6 text-justify">
+                  Walk through the captured moments of our educational seminars, community outreach events, classroom achievements, and distribution camps. View a vibrant visual chronicle of our activities, the smiles we nurture, and the active support system at our branches.
+                </p>
+
+                {/* Example Showcase */}
+                <div className="mt-6 mb-8 grid grid-cols-3 gap-3">
+                  <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
+                    <img 
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/ce5e6912-56eb-4899-9d38-356b63c02685.jpeg" 
+                      alt="Seminar Moment" 
+                      className="w-full h-full object-cover" 
+                      referrerPolicy="no-referrer" 
+                    />
+                  </div>
+                  <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
+                    <img 
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/aff82b67-7639-4645-833e-b9d51e5441e6.jpg" 
+                      alt="Student Assembly" 
+                      className="w-full h-full object-cover" 
+                      referrerPolicy="no-referrer" 
+                    />
+                  </div>
+                  <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
+                    <img 
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/9015272e-26b9-46f8-ad31-b931f292a3d1.jpg" 
+                      alt="Classroom Activity" 
+                      className="w-full h-full object-cover" 
+                      referrerPolicy="no-referrer" 
+                    />
+                  </div>
+                </div>
+              </div>
+              <div>
+                <Link 
+                  to="/gallery" 
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-bold text-white bg-teal-600 hover:bg-teal-700 rounded-xl shadow-md shadow-teal-600/10 hover:shadow-lg hover:shadow-teal-600/20 active:translate-y-0.5 transition-all"
+                >
+                  <span>View More Gallery</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Government Recognitions & Certifications */}
+      <section className="py-16 lg:py-20 bg-white px-6 lg:px-8 border-t border-slate-100">
+        <div className="max-w-5xl mx-auto">
+          <div className="bg-slate-50 rounded-3xl border border-slate-200 shadow-md p-8 lg:p-12 flex flex-col md:flex-row items-center gap-10 lg:gap-16">
+            {/* Government Seal Image */}
+            <div className="shrink-0 flex items-center justify-center">
+              <img 
+                src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/eb9a1a85-8c7a-48f0-9ee7-2c7d96c7e74a.jpg" 
+                alt="Government Recognition Seal" 
+                className="object-contain hover:scale-105 transition-transform duration-300"
+                style={{ width: '215px', height: '200px', padding: '0px', margin: '0px' }}
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            
+            {/* Certifications and details */}
+            <div className="flex-1 w-full">
+              <h3 className="text-xl sm:text-2xl lg:text-3xl font-bold text-[#046A6A] tracking-tight mb-6 text-center md:text-left font-serif">
+                Recognized and Certified by Government Authorities
+              </h3>
+              <ul className="space-y-4 text-sm sm:text-base lg:text-lg text-slate-700 font-semibold list-none pl-0 text-left">
+                <li className="flex gap-4 items-center">
+                  <span className="flex items-center justify-center w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 shrink-0">
+                    <svg className="w-5 h-5 fill-emerald-600" viewBox="0 0 24 24">
+                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/>
+                    </svg>
+                  </span>
+                  <span>FCRA Certificate</span>
+                </li>
+                <li className="flex gap-4 items-center">
+                  <span className="flex items-center justify-center w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 shrink-0">
+                    <svg className="w-5 h-5 fill-emerald-600" viewBox="0 0 24 24">
+                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/>
+                    </svg>
+                  </span>
+                  <span>80G Certificate</span>
+                </li>
+                <li className="flex gap-4 items-center">
+                  <span className="flex items-center justify-center w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 shrink-0">
+                    <svg className="w-5 h-5 fill-emerald-600" viewBox="0 0 24 24">
+                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/>
+                    </svg>
+                  </span>
+                  <span>12A Certificate</span>
+                </li>
+                <li className="flex gap-4 items-center">
+                  <span className="flex items-center justify-center w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 shrink-0">
+                    <svg className="w-5 h-5 fill-emerald-600" viewBox="0 0 24 24">
+                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/>
+                    </svg>
+                  </span>
+                  <span>Ministry of Corporate Affairs (MCA) / CSR1</span>
+                </li>
+                <li className="flex gap-4 items-center">
+                  <span className="flex items-center justify-center w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 shrink-0">
+                    <svg className="w-5 h-5 fill-emerald-600" viewBox="0 0 24 24">
+                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/>
+                    </svg>
+                  </span>
+                  <span>Darpan / Nithi Aayog Certificate</span>
+                </li>
+              </ul>
             </div>
           </div>
         </div>

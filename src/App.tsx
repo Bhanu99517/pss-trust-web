@@ -503,7 +503,7 @@ function AppContent() {
         <Route path="/cookie-policy"    element={<CookiePolicy />} />
         <Route path="/signup" element={
           <Signup 
-            onBack={() => navigate(-1)} 
+            onBack={() => navigate('/')} 
             onSuccess={(id) => {
               setRegisteredStudentId(id);
               navigate('/face-registration');
@@ -529,10 +529,10 @@ function AppContent() {
           )
         } />
 
-        <Route path="/daily-attendance" element={<Attendance onBack={() => navigate(-1)} />} />
-        <Route path="/student-attendance" element={<StudentAttendance onBack={() => navigate(-1)} />} />
-        <Route path="/fee-application" element={<FeeApplication onBack={() => navigate(-1)} />} />
-        <Route path="/check-status" element={<CheckStatus onBack={() => navigate(-1)} />} />
+        <Route path="/daily-attendance" element={<Attendance onBack={() => navigate('/')} />} />
+        <Route path="/student-attendance" element={<StudentAttendance onBack={() => navigate('/')} />} />
+        <Route path="/fee-application" element={<FeeApplication onBack={() => navigate('/')} />} />
+        <Route path="/check-status" element={<CheckStatus onBack={() => navigate('/')} />} />
         
         <Route path="/admin-login" element={
           user ? (
@@ -551,7 +551,7 @@ function AppContent() {
             </div>
           ) : (
             <AdminLogin 
-              onBack={() => navigate(-1)} 
+              onBack={() => navigate('/')} 
             />
           )
         } />
@@ -620,7 +620,15 @@ function AppContent() {
           user ? (
             <ChangePassword 
               chairmanEmail={chairmanEmail}
-              onBack={() => navigate('/chairman-dashboard')} 
+              onBack={() => {
+                if (userRole === 'chairman') {
+                  navigate('/chairman-dashboard');
+                } else if (userRole === 'super_incharge') {
+                  navigate('/super-incharge-dashboard');
+                } else {
+                  navigate('/incharge-dashboard');
+                }
+              }} 
             />
           ) : (
             <div className="p-20 text-center">
@@ -634,9 +642,20 @@ function AppContent() {
   );
 }
 
+function ScrollToTop() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  return null;
+}
+
 export default function App() {
   return (
     <Router>
+      <ScrollToTop />
       <AppContent />
     </Router>
   );

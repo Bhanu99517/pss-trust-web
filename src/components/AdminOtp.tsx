@@ -15,7 +15,7 @@ export default function AdminOtp() {
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendCooldown, setResendCooldown] = useState(60);
 
   useEffect(() => {
     if (resendCooldown > 0) {

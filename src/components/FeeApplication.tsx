@@ -32,6 +32,14 @@ export default function FeeApplication({ onBack }: FeeApplicationProps) {
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [otpError, setOtpError] = useState('');
   const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown > 0) {
+      const timer = setTimeout(() => setResendCooldown(resendCooldown - 1), 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [resendCooldown]);
   
   const [formData, setFormData] = useState({
     trustBranch: '',
@@ -138,6 +146,7 @@ export default function FeeApplication({ onBack }: FeeApplicationProps) {
       const otpData = await resp.json();
       if (otpData.success) {
         setIsOtpSent(true);
+        setResendCooldown(60); // 60 seconds cooldown on initial send
       } else {
         throw new Error(otpData.error || 'Failed to send OTP');
       }
@@ -160,6 +169,7 @@ export default function FeeApplication({ onBack }: FeeApplicationProps) {
       alert('Email not found in your student record. Please contact the office.');
       return;
     }
+    if (resendCooldown > 0) return;
     setIsSendingOtp(true);
     setOtpError('');
     try {
@@ -169,7 +179,9 @@ export default function FeeApplication({ onBack }: FeeApplicationProps) {
         body: JSON.stringify({ action: 'send', email: formData.email }),
       });
       const data = await resp.json();
-      if (!data.success) {
+      if (data.success) {
+        setResendCooldown(60); // Reset countdown on successful resend
+      } else {
         throw new Error(data.error || 'Failed to send OTP');
       }
     } catch (error: any) {
@@ -423,10 +435,17 @@ export default function FeeApplication({ onBack }: FeeApplicationProps) {
                     <button 
                       type="button"
                       onClick={handleSendOtp}
-                      disabled={isSendingOtp}
-                      className="text-sm font-bold text-slate-400 hover:text-slate-900 transition-colors"
+                      disabled={isSendingOtp || resendCooldown > 0}
+                      className={`text-sm font-bold transition-colors ${
+                        resendCooldown > 0 
+                          ? 'text-slate-300 cursor-not-allowed' 
+                          : 'text-slate-400 hover:text-slate-900'
+                      }`}
                     >
-                      Didn't receive code? Resend OTP
+                      {resendCooldown > 0 
+                        ? `Resend OTP in ${resendCooldown}s` 
+                        : "Didn't receive code? Resend OTP"
+                      }
                     </button>
                     <button 
                       type="button"

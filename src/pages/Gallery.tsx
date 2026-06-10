@@ -156,24 +156,20 @@ export default function Gallery() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
           {images.map((image, idx) => (
-            <motion.div
+            <div
               key={idx}
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: idx * 0.1 }}
-              whileHover={{ y: -5 }}
-              className="group relative bg-white rounded-2xl overflow-hidden shadow-sm border border-slate-100 cursor-pointer"
+              className="relative bg-white rounded-2xl overflow-hidden shadow-sm border border-slate-100 cursor-pointer"
               onClick={() => setSelectedIndex(idx)}
             >
               <div className="aspect-[4/3] overflow-hidden">
                 <img 
                   src={image.url} 
                   alt={`Gallery Image ${idx + 1}`} 
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+                  className="w-full h-full object-cover"
                   referrerPolicy="no-referrer"
                 />
               </div>
-            </motion.div>
+            </div>
           ))}
         </div>
       </div>
