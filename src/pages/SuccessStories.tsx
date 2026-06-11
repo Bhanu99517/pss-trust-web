@@ -1394,6 +1394,7 @@ const stories = [
   package: "2.4 LPA",
   siblings: "2 Younger Sisters & 1 Younger Brother",
   maritalStatus: "Single",
+  image: ""
   },
   {
     // 100
