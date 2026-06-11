@@ -3,7 +3,6 @@ import { motion } from 'motion/react';
 import { Quote, GraduationCap, Briefcase, Award, ChevronLeft, ChevronRight } from 'lucide-react';
 import LazyImage from '../components/LazyImage';
 
-
 const stories = [
   {
     // 1
