@@ -21,21 +21,7 @@ const stories = [
   },
   {
     // 2
-    name: "AKULA MOUNIKA ",
-    education: "9th, 10th, Diploma & B.Tech",
-    fatherProfession: "Auto Driver",
-    joinedYear: "2006",
-    studied: "10th, Intermediate, and B.Tech",
-    company: "Pega Systems India",
-    designation: " Software Engineer 2",
-    package: "12 LPA",
-    siblings: "1 Younger Sister",
-    maritalStatus: " Married",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/1fcc1b20-9186-413b-9a4b-886a523f479f.png"
-  },
-  {
-    // 3
-    name: "Ala Sravanthi",
+     name: "Ala Sravanthi",
     education: "B.Tech CBIT - ECE",
     fatherProfession: "Father is a  Tailor",
     joinedYear: "2006",
@@ -48,7 +34,7 @@ const stories = [
     image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/c00362a3-09b7-436a-98b3-17dc39c75b8d.png"
   },
   {
-    // 4
+    // 3
     name: "Ganna Swathi",
     education: "B.Tech CVSR - CIVIL",
     fatherProfession: "Deceased father was a daily wage worker",
@@ -62,7 +48,7 @@ const stories = [
     image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/142b0c76-a832-4a6f-8c19-a1b29fe73cea.png"
   },
   {
-    // 5
+    // 4
     name: "M. Swapna",
     education: "B.Tech CBIT - ECE",
     fatherProfession: "Deceased Father was a Daily wages worker",
@@ -76,7 +62,7 @@ const stories = [
     image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/c115a263-8151-403c-b30a-db5d4b53066d.png"
   },
   {
-    // 6
+    // 5
     name: "MUDHIGUNDA SANGEETHA",
     education: "9th, 10th, Diploma & B.Tech",
     fatherProfession: "Daily Wage Worker",
@@ -90,7 +76,7 @@ const stories = [
     image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/3e863ab0-9cae-4a87-a03b-66e01ac84e08.png"
   },
   {
-    // 7
+    // 6
     name: "Sharanamma",
     education: "B.Tech DRK - ECE",
     fatherProfession: "Father' is a Daily wage worker",
@@ -104,7 +90,7 @@ const stories = [
     image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/94d5ba51-b1c0-437d-9326-78696373cb1b.png"
   },
   {
-    // 8
+    // 7
     name: "PUJARI NAGALAXMI",
     education: "Engineering at VNR VJIET (ECE) JNTU",
     fatherProfession: "Daily Wage Worker",
@@ -118,7 +104,7 @@ const stories = [
     image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/1755a7aa-a5e2-40d4-a258-90755ef90235.png"
   },
   {
-    // 9
+    // 8
     name: "DOLA KUMARI",
     education: "Engineering at GRIET (CIVIL) JNTU",
     fatherProfession: "Father' is a Daily wage worker",
@@ -132,7 +118,7 @@ const stories = [
     image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/ad730251-f416-4275-8974-5dad1743c350.png"
   },
   {
-    // 10
+    // 9
     name: "P Chamanthi ",
     education: " IIIT Basara-ECE",
     fatherProfession: "Father is a Daily wages worker",
@@ -146,7 +132,7 @@ const stories = [
     image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/fc9af491-2428-4707-88dd-472d29281d4b.png"
   },
   {
-    // 11
+    // 10
     name: "AKULA MOUNIKA",
     education: "CSE",
     fatherProfession: "Auto Driver",
@@ -160,7 +146,7 @@ const stories = [
     image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/9b53cc40-08ef-4b88-b8ef-8d31e29c52ea.png"
   },
   {
-    // 12
+    // 11
     name: "MD BHASHEERA",
     education: "Engineering at SNIST (ECE) JNTU",
     fatherProfession: "Father' is a Daily wage worker",
@@ -174,7 +160,7 @@ const stories = [
     image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/a8590aec-6694-44da-84d6-ca90b19ac299.png"
   },
   {
-    // 13
+    // 12
     name: "ALETI CHANDRASHEKAR",
     education: "Engineering at CMR (ECE) JNTU",
     fatherProfession: "Auto Driver",
@@ -188,7 +174,7 @@ const stories = [
     image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/5ad856bb-3b82-4871-9823-19f1455facd4.png"
   },
   {
-    // 14
+    // 13
     name: "KONDAPALLY SWATHI",
     education: "Engineering at CMR (ECE)JNTU",
     fatherProfession: "Father' is a Daily wage worker",
@@ -202,7 +188,7 @@ const stories = [
     image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6d74a363-5220-40a8-b15c-bb4325b4944e.png"
   },
   {
-    // 15
+    // 14
     name: "CHINMAMITI VANI",
     education: "Bellevue College of Nursing",
     fatherProfession: "Father' is a Daily wage worker",
@@ -214,6 +200,20 @@ const stories = [
     siblings: "1 Elder Sister",
     maritalStatus: " Married",
     image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/841e6330-ae90-4993-b69a-60c93eb4079c.png"
+  },
+  {
+    // 15
+     name: "DOLA PALGUNA",
+    education: "Engineering at DRK (ECE) JNTU",
+    fatherProfession: "Father' is a Daily wage worker",
+    joinedYear: "2006",
+    studied: "10th, diploma , and B.Tech",
+    company: "AVS CONSTRUCTIONS",
+    designation: "TQS",
+    package: " 7.6LPA",
+    siblings: "1 Elder Sister",
+    maritalStatus: " Married",
+    image: "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/6387d99f-143f-49ac-b272-9fe31bc093c5.png"
   },
   {
     // 16
@@ -1103,8 +1103,7 @@ const stories = [
   },
   {
     // 79
-    name: "DOLA PALGUNA",
-    name: "KILLE RAJITHA",
+  name: "KILLE RAJITHA",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
   joinedYear: "2013",
