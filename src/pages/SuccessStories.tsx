@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Quote, GraduationCap, Briefcase, Award, ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -1411,10 +1411,19 @@ const STORIES_PER_PAGE = 15;
 
 export default function SuccessStories() {
   const [currentPage, setCurrentPage] = useState(1);
+  const [isLoading, setIsLoading] = useState(true);
 
   const totalPages = Math.ceil(stories.length / STORIES_PER_PAGE);
   const startIndex = (currentPage - 1) * STORIES_PER_PAGE;
   const currentStories = stories.slice(startIndex, startIndex + STORIES_PER_PAGE);
+
+  useEffect(() => {
+    setIsLoading(true);
+    const timer = setTimeout(() => {
+      setIsLoading(false);
+    }, 2000);
+    return () => timer && clearTimeout(timer);
+  }, [currentPage]);
 
   const handlePrev = () => {
     if (currentPage > 1) {
@@ -1443,75 +1452,105 @@ export default function SuccessStories() {
         </div>
 
         <div className="space-y-8">
-          {currentStories.map((story, idx) => (
-            <motion.div
-              key={startIndex + idx}
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, delay: idx * 0.05 }}
-              className="bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-100 p-6 lg:p-10 w-full sm:w-full pl-6 sm:pl-6 lg:p-10 mx-auto sm:mx-0"
-            >
-              <div className="flex flex-col lg:flex-row items-center lg:items-center gap-8 lg:gap-12">
-                <div className="relative w-full max-w-[320px] aspect-square shrink-0">
-                  <img
-                    src={story.image}
-                    alt={story.name}
-                    className="w-full h-full object-contain"
-                    referrerPolicy="no-referrer"
-                  />
-                </div>
+          {isLoading ? (
+            Array.from({ length: 3 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-100 p-6 lg:p-10 w-full sm:w-full select-none"
+              >
+                <div className="flex flex-col lg:flex-row items-center lg:items-center gap-8 lg:gap-12 animate-pulse">
+                  {/* Left Column Image Skeleton */}
+                  <div className="w-full max-w-[320px] aspect-square bg-slate-200 rounded-2xl shrink-0"></div>
 
-                <div className="flex-1 w-full">
-                  <h2 className="text-xl md:text-2xl lg:text-3xl font-bold text-teal-900 mb-6 border-b border-slate-100 pb-4">
-                    {story.name} ({story.education})
-                  </h2>
+                  {/* Right Column Content Skeleton */}
+                  <div className="flex-1 w-full space-y-6">
+                    <div className="h-8 bg-slate-200 rounded w-2/3 mb-6"></div>
 
-                  <div className="flex flex-col gap-3 text-slate-800 mt-[-25px]">
-                    <div className="flex items-start text-xs md:text-sm lg:text-base">
-                      <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Father's Profession</span>
-                      <span className="w-[10px] shrink-0">:</span>
-                      <span className="flex-1">{story.fatherProfession}</span>
-                    </div>
-                    <div className="flex items-start text-xs md:text-sm lg:text-base">
-                      <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Joined in Trust</span>
-                      <span className="w-[10px] shrink-0">:</span>
-                      <span className="flex-1">{story.joinedYear}</span>
-                    </div>
-                    <div className="flex items-start text-xs md:text-sm lg:text-base">
-                      <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Studied</span>
-                      <span className="w-[10px] shrink-0">:</span>
-                      <span className="flex-1">{story.studied}</span>
-                    </div>
-                    <div className="flex items-start text-xs md:text-sm lg:text-base">
-                      <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Currently Working at</span>
-                      <span className="w-[10px] shrink-0">:</span>
-                      <span className="flex-1">{story.company}</span>
-                    </div>
-                    <div className="flex items-start text-xs md:text-sm lg:text-base">
-                      <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Designation</span>
-                      <span className="w-[10px] shrink-0">:</span>
-                      <span className="flex-1">{story.designation}</span>
-                    </div>
-                    <div className="flex items-start text-xs md:text-sm lg:text-base">
-                      <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Package per Annum</span>
-                      <span className="w-[10px] shrink-0">:</span>
-                      <span className="flex-1">{story.package}</span>
-                    </div>
-                    <div className="flex items-start text-xs md:text-sm lg:text-base">
-                      <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Siblings</span>
-                      <span className="w-[10px] shrink-0">:</span>
-                      <span className="flex-1">{story.siblings}</span>
-                    </div>
-                    <div className="flex items-start text-xs md:text-sm lg:text-base">
-                      <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Marital Status</span>
-                      <span className="w-[10px] shrink-0">:</span>
-                      <span className="flex-1">{story.maritalStatus}</span>
+                    <div className="space-y-3">
+                      {Array.from({ length: 8 }).map((_, itemIdx) => (
+                        <div key={itemIdx} className="flex gap-4">
+                          <div className="w-[135px] md:w-[160px] lg:w-[175px] h-4 bg-slate-200 rounded shrink-0"></div>
+                          <div className="w-[10px] h-4 bg-slate-200 rounded shrink-0"></div>
+                          <div className="flex-1 h-4 bg-slate-100 rounded"></div>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </div>
               </div>
-            </motion.div>
-          ))}
+            ))
+          ) : (
+            currentStories.map((story, idx) => (
+              <motion.div
+                key={startIndex + idx}
+                initial={{ opacity: 0, y: 30 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: idx * 0.05 }}
+                className="bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-100 p-6 lg:p-10 w-full sm:w-full pl-6 sm:pl-6 lg:p-10 mx-auto sm:mx-0"
+              >
+                <div className="flex flex-col lg:flex-row items-center lg:items-center gap-8 lg:gap-12">
+                  <div className="relative w-full max-w-[320px] aspect-square shrink-0">
+                    <img
+                      src={story.image}
+                      alt={story.name}
+                      className="w-full h-full object-contain"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+
+                  <div className="flex-1 w-full">
+                    <h2 className="text-xl md:text-2xl lg:text-3xl font-bold text-teal-900 mb-6 border-b border-slate-100 pb-4">
+                      {story.name} ({story.education})
+                    </h2>
+
+                    <div className="flex flex-col gap-3 text-slate-800 mt-[-25px]">
+                      <div className="flex items-start text-xs md:text-sm lg:text-base">
+                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Father's Profession</span>
+                        <span className="w-[10px] shrink-0">:</span>
+                        <span className="flex-1">{story.fatherProfession}</span>
+                      </div>
+                      <div className="flex items-start text-xs md:text-sm lg:text-base">
+                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Joined in Trust</span>
+                        <span className="w-[10px] shrink-0">:</span>
+                        <span className="flex-1">{story.joinedYear}</span>
+                      </div>
+                      <div className="flex items-start text-xs md:text-sm lg:text-base">
+                        <img />{/* Keep alignment tags */}
+                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Studied</span>
+                        <span className="w-[10px] shrink-0">:</span>
+                        <span className="flex-1">{story.studied}</span>
+                      </div>
+                      <div className="flex items-start text-xs md:text-sm lg:text-base">
+                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Currently Working at</span>
+                        <span className="w-[10px] shrink-0">:</span>
+                        <span className="flex-1">{story.company}</span>
+                      </div>
+                      <div className="flex items-start text-xs md:text-sm lg:text-base">
+                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Designation</span>
+                        <span className="w-[10px] shrink-0">:</span>
+                        <span className="flex-1">{story.designation}</span>
+                      </div>
+                      <div className="flex items-start text-xs md:text-sm lg:text-base">
+                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Package per Annum</span>
+                        <span className="w-[10px] shrink-0">:</span>
+                        <span className="flex-1">{story.package}</span>
+                      </div>
+                      <div className="flex items-start text-xs md:text-sm lg:text-base">
+                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Siblings</span>
+                        <span className="w-[10px] shrink-0">:</span>
+                        <span className="flex-1">{story.siblings}</span>
+                      </div>
+                      <div className="flex items-start text-xs md:text-sm lg:text-base">
+                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Marital Status</span>
+                        <span className="w-[10px] shrink-0">:</span>
+                        <span className="flex-1">{story.maritalStatus}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            ))
+          )}
         </div>
 
         {/* Pagination Controls */}
