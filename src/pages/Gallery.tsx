@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Maximize2, ChevronLeft, ChevronRight } from 'lucide-react';
+import LazyImage from '../components/LazyImage';
 
 const images = [
   {
@@ -182,11 +183,10 @@ export default function Gallery() {
                 onClick={() => setSelectedIndex(idx)}
               >
                 <div className="aspect-[4/3] overflow-hidden">
-                  <img 
+                  <LazyImage 
                     src={image.url} 
                     alt={`Gallery Image ${idx + 1}`} 
                     className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
                   />
                 </div>
               </div>

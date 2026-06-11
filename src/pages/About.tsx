@@ -1,4 +1,5 @@
 import React from 'react';
+import LazyImage from '../components/LazyImage';
 
 const FOUNDER_PHOTO = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/09572fd3-89d2-44ec-a9ad-be7ef63729bf.jpg";
 
@@ -63,11 +64,10 @@ export default function About() {
                 className="bg-white p-2 rounded shadow-2xl border border-slate-200"
                 style={{ marginTop: '-70px' }}
               >
-                <img 
+                <LazyImage 
                   src={FOUNDER_PHOTO} 
                   alt="Founder, Chairman and Trustee Dr.(H.C) Srinivas" 
                   className="w-full h-auto object-cover rounded"
-                  referrerPolicy="no-referrer"
                 />
               </div>
             </div>
@@ -199,11 +199,10 @@ export default function About() {
           <div className="md:col-span-6 flex justify-center">
             <div className="relative w-full max-w-lg">
               <div className="bg-white p-2 rounded shadow-2xl border border-slate-200">
-                <img 
+                <LazyImage 
                   src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/b08fec56-fa7e-4dc4-bab2-4f50a7e48914.jpg" 
                   alt="PSS Trust Awards and Recognition Ceremony" 
                   className="w-full h-auto object-cover rounded"
-                  referrerPolicy="no-referrer"
                 />
               </div>
             </div>
@@ -226,11 +225,10 @@ export default function About() {
           <div className="md:float-right md:ml-8 md:mb-6 w-full md:w-[40%] flex justify-center mb-6 md:mb-2">
             <div className="relative w-full max-w-md">
               <div className="bg-white p-2 rounded shadow-2xl border border-slate-200">
-                <img 
+                <LazyImage 
                   src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/c4e408a4-8713-4e73-a299-6f38a36cdbce.jpg" 
                   alt="National Awards For Teachers 1990 New Delhi - Sri Potukuchi Somasundara Sastry receiving the award from President of India" 
                   className="w-full h-auto object-cover rounded"
-                  referrerPolicy="no-referrer"
                 />
               </div>
             </div>

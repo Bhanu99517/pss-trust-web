@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { 
   BrowserRouter as Router, 
   Routes, 
@@ -30,30 +30,30 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
-import Signup from './components/Signup';
-import FaceRegistration from './components/FaceRegistration';
-import Attendance from './components/Attendance';
-import AdminLogin from './components/AdminLogin';
-import AdminOtp from './components/AdminOtp';
-import ChairmanDashboard from './components/ChairmanDashboard';
-import SuperInchargeDashboard from './components/SuperInchargeDashboard';
-import InchargeDashboard from './components/InchargeDashboard';
-import FeeApplication from './components/FeeApplication';
-import CheckStatus from './components/CheckStatus';
-import StudentAttendance from './components/StudentAttendance';
-import ChangePassword from './components/ChangePassword';
+const Signup = lazy(() => import('./components/Signup'));
+const FaceRegistration = lazy(() => import('./components/FaceRegistration'));
+const Attendance = lazy(() => import('./components/Attendance'));
+const AdminLogin = lazy(() => import('./components/AdminLogin'));
+const AdminOtp = lazy(() => import('./components/AdminOtp'));
+const ChairmanDashboard = lazy(() => import('./components/ChairmanDashboard'));
+const SuperInchargeDashboard = lazy(() => import('./components/SuperInchargeDashboard'));
+const InchargeDashboard = lazy(() => import('./components/InchargeDashboard'));
+const FeeApplication = lazy(() => import('./components/FeeApplication'));
+const CheckStatus = lazy(() => import('./components/CheckStatus'));
+const StudentAttendance = lazy(() => import('./components/StudentAttendance'));
+const ChangePassword = lazy(() => import('./components/ChangePassword'));
 
-import Home from './pages/Home';
-import About from './pages/About';
-import Impact from './pages/Impact';
-import Contact from './pages/Contact';
-import Gallery from './pages/Gallery';
-import SuccessStories from './pages/SuccessStories';
+const Home = lazy(() => import('./pages/Home'));
+const About = lazy(() => import('./pages/About'));
+const Impact = lazy(() => import('./pages/Impact'));
+const Contact = lazy(() => import('./pages/Contact'));
+const Gallery = lazy(() => import('./pages/Gallery'));
+const SuccessStories = lazy(() => import('./pages/SuccessStories'));
 
-import PrivacyPolicy from './components/policies/PrivacyPolicy';
-import TermsOfService from './components/policies/TermsOfService';
-import DataRetention from './components/policies/DataRetention';
-import CookiePolicy from './components/policies/CookiePolicy';
+const PrivacyPolicy = lazy(() => import('./components/policies/PrivacyPolicy'));
+const TermsOfService = lazy(() => import('./components/policies/TermsOfService'));
+const DataRetention = lazy(() => import('./components/policies/DataRetention'));
+const CookiePolicy = lazy(() => import('./components/policies/CookiePolicy'));
 
 import { supabase } from './supabaseClient';
 import { User } from '@supabase/supabase-js';
@@ -489,9 +489,14 @@ function AppContent() {
   }
 
   return (
-    <Routes>
-      <Route element={<Layout />}>
-        <Route path="/" element={<Home />} />
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="w-10 h-10 border-4 border-slate-200 border-t-teal-700 rounded-full animate-spin" />
+      </div>
+    }>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route path="/" element={<Home />} />
         <Route path="/about-us" element={<About />} />
         <Route path="/our-impact" element={<Impact />} />
         <Route path="/success-stories" element={<SuccessStories />} />
@@ -639,6 +644,7 @@ function AppContent() {
         } />
       </Route>
     </Routes>
+    </Suspense>
   );
 }
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { CheckCircle2, ArrowRight, ChevronLeft, ChevronRight, BookOpen, Image } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import LazyImage from '../components/LazyImage';
 
 const About = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/aff82b67-7639-4645-833e-b9d51e5441e6.jpg";
 
@@ -257,8 +258,8 @@ export default function Home() {
                 8 Year Career Path for Technical Education
               </h3>
               <div className="flex flex-col sm:flex-row gap-6 lg:gap-8 items-center lg:items-start">
-                <div className="w-full sm:w-1/2 bg-slate-50 rounded-xl p-3 lg:p-4 border border-slate-200">
-                  <img src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/3e32886a-6972-4c5d-a1e0-b718434e1850.png" alt="Career Path Diagram" className="w-full rounded-lg shadow-sm" referrerPolicy="no-referrer" />
+                <div className="w-full sm:w-1/2 bg-slate-50 rounded-xl p-3 lg:p-4 border border-slate-200 overflow-hidden min-h-[220px] flex items-center justify-center">
+                  <LazyImage src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/3e32886a-6972-4c5d-a1e0-b718434e1850.png" alt="Career Path Diagram" className="w-full rounded-lg shadow-sm" />
                 </div>
                 <div className="w-full sm:w-1/2">
                   <ul className="space-y-3 lg:space-y-4 text-sm lg:text-base text-slate-700 font-medium lg:text-left">
@@ -349,12 +350,13 @@ export default function Home() {
 
                 {/* Example Showcase */}
                 <div className="mt-6 mb-8 border border-indigo-100/60 bg-gradient-to-tr from-slate-50 to-indigo-50/30 rounded-2xl p-4 flex gap-4 items-center">
-                  <img 
-                    src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/4021ddde-2b5a-4ce1-8c4a-368cad12e11b.png" 
-                    alt="Akula Kalyani" 
-                    className="w-14 h-14 rounded-xl object-cover border border-slate-100 shadow-sm shrink-0"
-                    referrerPolicy="no-referrer"
-                  />
+                  <div className="w-14 h-14 rounded-xl overflow-hidden border border-slate-100 shadow-sm shrink-0">
+                    <LazyImage 
+                      src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/4021ddde-2b5a-4ce1-8c4a-368cad12e11b.png" 
+                      alt="Akula Kalyani" 
+                      className="w-full h-full object-cover animate-opacity duration-300"
+                    />
+                  </div>
                   <div>
                     <h4 className="font-bold text-slate-800 text-xs sm:text-sm">Featured Alumna: Akula Kalyani</h4>
                     <p className="text-[11px] sm:text-xs text-indigo-600 font-semibold mb-0.5">Software Engineer 2 @ Xilinx (20 LPA)</p>
@@ -391,27 +393,24 @@ export default function Home() {
                 {/* Example Showcase */}
                 <div className="mt-6 mb-8 grid grid-cols-3 gap-3">
                   <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
-                    <img 
+                    <LazyImage 
                       src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/ce5e6912-56eb-4899-9d38-356b63c02685.jpeg" 
                       alt="Seminar Moment" 
                       className="w-full h-full object-cover" 
-                      referrerPolicy="no-referrer" 
                     />
                   </div>
                   <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
-                    <img 
+                    <LazyImage 
                       src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/aff82b67-7639-4645-833e-b9d51e5441e6.jpg" 
                       alt="Student Assembly" 
                       className="w-full h-full object-cover" 
-                      referrerPolicy="no-referrer" 
                     />
                   </div>
                   <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
-                    <img 
+                    <LazyImage 
                       src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/9015272e-26b9-46f8-ad31-b931f292a3d1.jpg" 
                       alt="Classroom Activity" 
                       className="w-full h-full object-cover" 
-                      referrerPolicy="no-referrer" 
                     />
                   </div>
                 </div>
@@ -442,6 +441,7 @@ export default function Home() {
                 className="object-contain hover:scale-105 transition-transform duration-300"
                 style={{ width: '215px', height: '200px', padding: '0px', margin: '0px' }}
                 referrerPolicy="no-referrer"
+                loading="lazy"
               />
             </div>
             

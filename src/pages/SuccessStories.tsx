@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Quote, GraduationCap, Briefcase, Award, ChevronLeft, ChevronRight } from 'lucide-react';
+import LazyImage from '../components/LazyImage';
 
 
 const stories = [
@@ -1490,11 +1491,10 @@ export default function SuccessStories() {
               >
                 <div className="flex flex-col lg:flex-row items-center lg:items-center gap-8 lg:gap-12">
                   <div className="relative w-full max-w-[320px] aspect-square shrink-0">
-                    <img
+                    <LazyImage
                       src={story.image}
                       alt={story.name}
                       className="w-full h-full object-contain"
-                      referrerPolicy="no-referrer"
                     />
                   </div>
 
@@ -1515,7 +1515,6 @@ export default function SuccessStories() {
                         <span className="flex-1">{story.joinedYear}</span>
                       </div>
                       <div className="flex items-start text-xs md:text-sm lg:text-base">
-                        <img />{/* Keep alignment tags */}
                         <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Studied</span>
                         <span className="w-[10px] shrink-0">:</span>
                         <span className="flex-1">{story.studied}</span>
