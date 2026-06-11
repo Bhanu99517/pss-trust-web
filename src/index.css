@@ -13,3 +13,14 @@
     display: none;
   }
 }
+
+/* Hide default browser scrollbar/page length indicator on the right of the page globally */
+html, body {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE and Edge */
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none; /* Chrome, Safari and Opera */
+}

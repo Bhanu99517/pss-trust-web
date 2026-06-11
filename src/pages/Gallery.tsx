@@ -106,6 +106,14 @@ const images = [
 
 export default function Gallery() {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsLoading(false);
+    }, 2000);
+    return () => timer && clearTimeout(timer);
+  }, []);
 
   const handleNext = (e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -154,24 +162,37 @@ export default function Gallery() {
           </motion.p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-          {images.map((image, idx) => (
-            <div
-              key={idx}
-              className="relative bg-white rounded-2xl overflow-hidden shadow-sm border border-slate-100 cursor-pointer"
-              onClick={() => setSelectedIndex(idx)}
-            >
-              <div className="aspect-[4/3] overflow-hidden">
-                <img 
-                  src={image.url} 
-                  alt={`Gallery Image ${idx + 1}`} 
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
+        {isLoading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
+            {Array.from({ length: 9 }).map((_, idx) => (
+              <div 
+                key={idx}
+                className="bg-white rounded-2xl overflow-hidden shadow-sm border border-slate-100 animate-pulse"
+              >
+                <div className="aspect-[4/3] bg-slate-200"></div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
+            {images.map((image, idx) => (
+              <div
+                key={idx}
+                className="relative bg-white rounded-2xl overflow-hidden shadow-sm border border-slate-100 cursor-pointer"
+                onClick={() => setSelectedIndex(idx)}
+              >
+                <div className="aspect-[4/3] overflow-hidden">
+                  <img 
+                    src={image.url} 
+                    alt={`Gallery Image ${idx + 1}`} 
+                    className="w-full h-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Lightbox */}
