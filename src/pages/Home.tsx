@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { CheckCircle2, ArrowRight, ChevronLeft, ChevronRight, BookOpen, Image } from 'lucide-react';
+import { CheckCircle2, ArrowRight, ChevronLeft, ChevronRight, BookOpen, Image, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import LazyImage from '../components/LazyImage';
 
@@ -338,9 +338,6 @@ export default function Home() {
               className="bg-white rounded-3xl border border-slate-200 shadow-lg p-8 lg:p-10 flex flex-col justify-between"
             >
               <div>
-                <div className="w-12 h-12 rounded-2xl bg-indigo-50 flex items-center justify-center mb-6 text-indigo-600">
-                  <BookOpen className="w-6 h-6" />
-                </div>
                 <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mb-3">
                   Success Stories
                 </h3>
@@ -349,18 +346,65 @@ export default function Home() {
                 </p>
 
                 {/* Example Showcase */}
-                <div className="mt-6 mb-8 border border-indigo-100/60 bg-gradient-to-tr from-slate-50 to-indigo-50/30 rounded-2xl p-4 flex gap-4 items-center">
-                  <div className="w-14 h-14 rounded-xl overflow-hidden border border-slate-100 shadow-sm shrink-0">
-                    <LazyImage 
-                      src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/deb65a8b-ae77-405c-815e-b53bd3b31c44/4021ddde-2b5a-4ce1-8c4a-368cad12e11b.png" 
-                      alt="Akula Kalyani" 
-                      className="w-full h-full object-cover animate-opacity duration-300"
-                    />
+                <div className="mt-4 mb-6 flex flex-col gap-3">
+                  {/* Card 1: Akula Kalyani */}
+                  <div className="bg-slate-50/80 hover:bg-indigo-50/25 border border-slate-100 hover:border-indigo-100/80 rounded-xl p-3.5 flex flex-col sm:flex-row gap-3 items-center sm:items-start transition-all duration-300 shadow-sm hover:shadow-md relative overflow-hidden group">
+                    {/* Profile Image */}
+                    <div className="h-16 w-auto rounded-xl overflow-hidden border border-indigo-100/50 shadow-sm shrink-0 relative bg-white flex items-center justify-center group-hover:scale-105 group-hover:border-indigo-400/80 transition-all duration-300">
+                      <img 
+                        src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/c7b33b64-1168-4c6f-8d77-162c19d30813.png" 
+                        alt="Akula Kalyani" 
+                        className="h-16 w-auto object-contain transition-transform duration-500 group-hover:scale-110"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+
+                    {/* Content */}
+                    <div className="space-y-1 pr-0 sm:pr-8 text-center sm:text-left">
+                      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                        <h4 className="font-extrabold text-slate-900 text-sm tracking-tight group-hover:text-indigo-600 transition-colors duration-200">
+                          Akula Kalyani
+                        </h4>
+                        <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100 shrink-0">
+                          20 LPA
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
+                        <span className="text-[11px] font-semibold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">
+                          Software Engineer 2 @ Xilinx
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="font-bold text-slate-800 text-xs sm:text-sm">Featured Alumna: Akula Kalyani</h4>
-                    <p className="text-[11px] sm:text-xs text-indigo-600 font-semibold mb-0.5">Software Engineer 2 @ Xilinx (20 LPA)</p>
-                    <p className="text-[11px] text-slate-500 line-clamp-1">Studied 9th to B.Tech with Trust support. Father: Security Guard.</p>
+
+                  {/* Card 2: Ala Sravanthi */}
+                  <div className="bg-slate-50/80 hover:bg-indigo-50/25 border border-slate-100 hover:border-indigo-100/80 rounded-xl p-3.5 flex flex-col sm:flex-row gap-3 items-center sm:items-start transition-all duration-300 shadow-sm hover:shadow-md relative overflow-hidden group">
+                    {/* Profile Image */}
+                    <div className="h-16 w-auto rounded-xl overflow-hidden border border-indigo-100/50 shadow-sm shrink-0 relative bg-white flex items-center justify-center group-hover:scale-105 group-hover:border-indigo-400/80 transition-all duration-300">
+                      <img 
+                        src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/89b265d8-84a4-4bf9-ae69-7c148c262fb2.png" 
+                        alt="Ala Sravanthi" 
+                        className="h-16 w-auto object-contain transition-transform duration-500 group-hover:scale-110"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+
+                    {/* Content */}
+                    <div className="space-y-1 pr-0 sm:pr-8 text-center sm:text-left">
+                      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                        <h4 className="font-extrabold text-slate-900 text-sm tracking-tight group-hover:text-indigo-600 transition-colors duration-200">
+                          Ala Sravanthi
+                        </h4>
+                        <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100 shrink-0">
+                          20 LPA
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
+                        <span className="text-[11px] font-semibold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">
+                          Software Engineer 2 @ Bank of America
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -380,9 +424,6 @@ export default function Home() {
               className="bg-white rounded-3xl border border-slate-200 shadow-lg p-8 lg:p-10 flex flex-col justify-between"
             >
               <div>
-                <div className="w-12 h-12 rounded-2xl bg-teal-50 flex items-center justify-center mb-6 text-teal-600">
-                  <Image className="w-6 h-6" />
-                </div>
                 <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mb-3">
                   Our Gallery
                 </h3>
@@ -394,7 +435,7 @@ export default function Home() {
                 <div className="mt-6 mb-8 grid grid-cols-3 gap-3">
                   <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
                     <LazyImage 
-                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/ce5e6912-56eb-4899-9d38-356b63c02685.jpeg" 
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/739400e4-e418-4e8a-9c42-cddfa08d7544.jpg" 
                       alt="Seminar Moment" 
                       className="w-full h-full object-cover" 
                     />
@@ -410,6 +451,27 @@ export default function Home() {
                     <LazyImage 
                       src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/9015272e-26b9-46f8-ad31-b931f292a3d1.jpg" 
                       alt="Classroom Activity" 
+                      className="w-full h-full object-cover" 
+                    />
+                  </div>
+                  <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
+                    <LazyImage 
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/36fd1bc9-9df7-43ec-8686-90df6c5d31dc.jpg" 
+                      alt="Distribution Camp" 
+                      className="w-full h-full object-cover" 
+                    />
+                  </div>
+                  <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
+                    <LazyImage 
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/93220445-fe4a-42c6-9cac-08abeb372b38.jpg" 
+                      alt="Science Lab" 
+                      className="w-full h-full object-cover" 
+                    />
+                  </div>
+                  <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
+                    <LazyImage 
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/3e5bcc9c-59e6-44eb-9016-076f7cbfadfd.jpg" 
+                      alt="Student Achievement" 
                       className="w-full h-full object-cover" 
                     />
                   </div>
