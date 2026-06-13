@@ -1623,7 +1623,7 @@ const stories = [
     // 116
   name: "R.JAY VINAY KUMAR",
   education: "MECH",
-  fatherProfession: "Expired",
+  fatherProfession: "electrision",
   joinedYear: "2022",
   studied: "9th, 10th, Diploma",
   company: "BLUE STAR",
