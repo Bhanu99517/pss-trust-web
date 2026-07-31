@@ -104,7 +104,7 @@ export default function Home() {
             <li className="flex gap-2.5 items-start">
               <span className="w-1.5 h-1.5 rounded-full bg-teal-500 mt-2 shrink-0" />
               <span>
-                PSS Trust proudly marks <strong className="font-semibold text-slate-900">23 years of service</strong> in supporting underprivileged children through education and long-term career guidance. As a registered NGO (Reg. No: 95/2003), our work focuses on helping students—especially girls—complete their school education successfully and move toward higher studies or skill-based careers that lead to stable livelihoods.
+                PSS Trust proudly marks <strong className="font-semibold text-slate-900">24 years of service</strong> in supporting underprivileged children through education and long-term career guidance. As a registered NGO (Reg. No: 95/2003), our work focuses on helping students—especially girls—complete their school education successfully and move toward higher studies or skill-based careers that lead to stable livelihoods.
               </span>
             </li>
             <li className="flex gap-2.5 items-start">
