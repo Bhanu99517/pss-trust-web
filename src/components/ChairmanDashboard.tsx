@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import { 
+  Home,
   LogOut, 
   Users, 
   CheckCircle, 
@@ -27,7 +29,8 @@ import {
   School,
   MessageSquare,
   Camera,
-  BookOpen
+  BookOpen,
+  RotateCcw
 } from 'lucide-react';
 import FaceRegistration from './FaceRegistration';
 
@@ -136,6 +139,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
   const [studentsList, setStudentsList] = useState<Student[]>([]);
   const [incharges, setIncharges] = useState<any[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [editingNotice, setEditingNotice] = useState<Notice | null>(null);
   const [branchesList, setBranchesList] = useState<Branch[]>([]);
   const [isAddingBranch, setIsAddingBranch] = useState(false);
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
@@ -410,6 +414,38 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
     } catch (error: any) {
       console.error('Add notice error:', error);
       alert('Error adding notice: ' + error.message);
+    } finally {
+      setIsUpdating(null);
+    }
+  };
+
+  const handleUpdateNotice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingNotice) return;
+    if (editingNotice.branches.length === 0) {
+      alert('Please select at least one branch.');
+      return;
+    }
+    setIsUpdating('updating-notice');
+    try {
+      const { error } = await supabase
+        .from('notices')
+        .update({
+          title: editingNotice.title,
+          content: editingNotice.content,
+          branches: editingNotice.branches,
+        })
+        .eq('id', editingNotice.id);
+
+      if (error) throw error;
+
+      alert('Notice updated successfully!');
+      setNotices(prev => prev.map(n => n.id === editingNotice.id ? { ...n, ...editingNotice } : n));
+      setEditingNotice(null);
+      fetchNotices();
+    } catch (error: any) {
+      console.error('Update notice error:', error);
+      alert('Error updating notice: ' + error.message);
     } finally {
       setIsUpdating(null);
     }
@@ -729,31 +765,52 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
     return matchesSearch && matchesBranch;
   });
 
+  const filteredNotices = notices.filter(notice => {
+    const matchesSearch = 
+      (notice.title || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (notice.content || '').toLowerCase().includes(searchTerm.toLowerCase());
+    
+    const matchesBranch = branchFilter === 'All' || notice.branches.includes(branchFilter) || notice.branches.includes('All');
+    
+    return matchesSearch && matchesBranch;
+  });
+
+  const filteredActiveCount = filteredStudents.filter(s => s.status === 'Active' || !s.status).length;
+  const filteredPendingCount = filteredStudents.filter(s => s.status === 'Pending').length;
+  const filteredSuspendedCount = filteredStudents.filter(s => s.status === 'Suspended').length;
+
+  const filteredApprovedApps = filteredApps.filter(a => a.status === 'approved').length;
+  const filteredPendingApps = filteredApps.filter(a => a.status.startsWith('pending')).length;
+  const filteredRejectedApps = filteredApps.filter(a => a.status === 'rejected').length;
+
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
       {/* Dashboard Header */}
       <header className="bg-white border-b border-slate-200 px-4 lg:px-8 py-4 flex justify-between items-center sticky top-0 z-40">
-        <div className="flex items-center gap-4">
+        <Link to="/" className="flex items-center gap-4 group hover:opacity-90 transition-opacity">
           <img src={PSS_LOGO} alt="PSS Logo" className="w-10 h-10 rounded-full" referrerPolicy="no-referrer" />
           <div>
-            <h1 className="text-lg font-bold text-slate-800 leading-tight">PSS Admin Dashboard</h1>
+            <h1 className="text-lg font-bold text-slate-800 leading-tight group-hover:text-blue-600 transition-colors">PSS Admin Dashboard</h1>
             <p className="text-xs font-medium text-slate-500">Chairman: Dr (H.C) P Srinivas</p>
           </div>
-        </div>
+        </Link>
         <div className="flex items-center gap-3">
+          <Link 
+            to="/"
+            className="flex items-center gap-2 px-3.5 py-2 border border-slate-200 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-bold text-sm transition-all shadow-sm"
+            title="Back to Home"
+          >
+            <Home className="w-4 h-4 text-slate-500" />
+            <span className="hidden sm:inline">Back to Home</span>
+          </Link>
           <button 
             onClick={onChangePassword}
-            className="p-2 text-slate-400 hover:text-slate-900 transition-colors"
-            title="Settings"
+            className="flex items-center gap-2 px-3 py-2 text-slate-500 hover:text-slate-900 hover:bg-slate-50 transition-colors rounded-xl border border-slate-200 font-bold text-sm shadow-sm"
+            title="Settings & Security"
+            aria-label="Settings"
           >
-            <Settings className="w-5 h-5" />
-          </button>
-          <button 
-            onClick={handleLogoutClick}
-            className="flex items-center gap-2 px-4 py-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-bold text-sm transition-all"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Logout</span>
+            <Settings className="w-4 h-4 text-slate-500" />
+            <span className="hidden sm:inline">Settings</span>
           </button>
         </div>
       </header>
@@ -859,118 +916,144 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
         </div>
 
         {/* Table Controls */}
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex flex-col md:flex-row gap-4 items-center">
-          <div className="relative flex-1 w-full">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-            <input 
-              type="text" 
-              placeholder={`Search...`}
-              className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-          </div>
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+          <div className="p-4 flex flex-col md:flex-row gap-4 items-stretch md:items-center">
+            <div className="relative flex-1 w-full">
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+              <input 
+                type="text" 
+                placeholder={`Search...`}
+                className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all text-sm"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+            </div>
 
-          <div className="flex items-center gap-2 w-full md:w-auto">
-            <Filter className="w-4 h-4 text-slate-400" />
-            {activeTab === 'students' && (
-              <>
+            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+              <div className="flex items-center gap-1.5 text-slate-500 text-xs font-bold shrink-0">
+                <Filter className="w-4 h-4 text-slate-400" />
+                <span className="md:hidden text-slate-600">Filters:</span>
+              </div>
+
+              {activeTab === 'students' && (
+                <>
+                  <select 
+                    className="flex-1 sm:flex-none min-w-[120px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                    aria-label="Filter by Status"
+                  >
+                    <option value="Logged In">Active</option>
+                    <option value="Not Logged In">Pending</option>
+                    <option value="Suspended">Suspended</option>
+                    <option value="All">All Status</option>
+                  </select>
+
+                  <select 
+                    className="flex-1 sm:flex-none min-w-[130px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm"
+                    value={classFilter}
+                    onChange={(e) => setClassFilter(e.target.value)}
+                    aria-label="Filter by Class"
+                  >
+                    <option value="All">All Classes/Courses</option>
+                    <option value="10th">School (10th)</option>
+                    <option value="Intermediate">Intermediate</option>
+                    <option value="Diploma">Diploma</option>
+                    <option value="B.Tech">B.Tech</option>
+                    <option value="Degree">Degree</option>
+                  </select>
+
+                  <select 
+                    className="flex-1 sm:flex-none min-w-[110px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm"
+                    value={yearFilter}
+                    onChange={(e) => setYearFilter(e.target.value)}
+                    aria-label="Filter by Year"
+                  >
+                    <option value="All">All Years</option>
+                    <option value="1st">1st Year</option>
+                    <option value="2nd">2nd Year</option>
+                    <option value="3rd">3rd Year</option>
+                    <option value="4th">4th Year</option>
+                  </select>
+                </>
+              )}
+
+              {(activeTab === 'students' || activeTab === 'attendance' || activeTab === 'incharges' || activeTab === 'applications' || activeTab === 'notices') && (
                 <select 
-                  className="px-4 py-2 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all text-sm font-medium bg-slate-50"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
+                  className="flex-1 sm:flex-none min-w-[130px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm"
+                  value={branchFilter}
+                  onChange={(e) => setBranchFilter(e.target.value)}
+                  aria-label="Filter by Branch"
                 >
-                  <option value="Logged In">Active</option>
-                  <option value="Not Logged In">Pending</option>
-                  <option value="Suspended">Suspended</option>
+                  <option value="All">All Branches</option>
+                  {branchesList.map(b => (
+                    <option key={b.id} value={b.name}>{b.name}</option>
+                  ))}
+                </select>
+              )}
+
+              {activeTab === 'applications' && (
+                <select 
+                  className="flex-1 sm:flex-none min-w-[130px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm"
+                  value={appFilter}
+                  onChange={(e) => setAppFilter(e.target.value)}
+                  aria-label="Filter by Status"
+                >
                   <option value="All">All Status</option>
+                  <option value="pending_branch">Pending Branch</option>
+                  <option value="pending_super">Pending Super</option>
+                  <option value="pending_chairman">Pending Chairman</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
                 </select>
+              )}
+            </div>
 
-                <select 
-                  className="px-4 py-2 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all text-sm font-medium bg-slate-50"
-                  value={classFilter}
-                  onChange={(e) => setClassFilter(e.target.value)}
-                >
-                  <option value="All">All Classes/Courses</option>
-                  <option value="10th">School (10th)</option>
-                  <option value="Intermediate">Intermediate</option>
-                  <option value="Diploma">Diploma</option>
-                  <option value="B.Tech">B.Tech</option>
-                  <option value="Degree">Degree</option>
-                </select>
-
-                <select 
-                  className="px-4 py-2 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all text-sm font-medium bg-slate-50"
-                  value={yearFilter}
-                  onChange={(e) => setYearFilter(e.target.value)}
-                >
-                  <option value="All">All Years</option>
-                  <option value="1st">1st Year</option>
-                  <option value="2nd">2nd Year</option>
-                  <option value="3rd">3rd Year</option>
-                  <option value="4th">4th Year</option>
-                </select>
-              </>
+            {activeTab === 'incharges' && (
+              <button 
+                onClick={() => setShowAddIncharge(true)}
+                className="w-full sm:w-auto px-6 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 whitespace-nowrap text-sm"
+              >
+                <Users className="w-4 h-4" />
+                <span>Add New Incharge</span>
+              </button>
             )}
 
-            {(activeTab === 'students' || activeTab === 'attendance' || activeTab === 'incharges' || activeTab === 'applications') && (
-              <select 
-                className="px-4 py-2 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all text-sm font-medium bg-slate-50"
-                value={branchFilter}
-                onChange={(e) => setBranchFilter(e.target.value)}
+            {activeTab === 'notices' && (
+              <button 
+                onClick={() => setShowAddNotice(true)}
+                className="w-full sm:w-auto px-6 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 whitespace-nowrap text-sm"
               >
-                <option value="All">All Branches</option>
-                {branchesList.map(b => (
-                  <option key={b.id} value={b.name}>{b.name}</option>
-                ))}
-              </select>
+                <MessageSquare className="w-4 h-4" />
+                <span>Add New Notice</span>
+              </button>
             )}
 
-            {activeTab === 'applications' && (
-              <select 
-                className="px-4 py-2 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all text-sm font-medium bg-slate-50"
-                value={appFilter}
-                onChange={(e) => setAppFilter(e.target.value)}
+            {activeTab === 'branches' && (
+              <button 
+                onClick={() => setIsAddingBranch(true)}
+                className="w-full sm:w-auto px-6 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 whitespace-nowrap text-sm"
               >
-                <option value="All">All Status</option>
-                <option value="pending_branch">Pending Branch</option>
-                <option value="pending_super">Pending Super</option>
-                <option value="pending_chairman">Pending Chairman</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-              </select>
+                <School className="w-4 h-4" />
+                <span>Add New Branch</span>
+              </button>
             )}
           </div>
 
-          {activeTab === 'incharges' && (
-            <button 
-              onClick={() => setShowAddIncharge(true)}
-              className="px-6 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center gap-2 whitespace-nowrap"
-            >
-              <Users className="w-4 h-4" />
-              <span>Add New Incharge</span>
-            </button>
-          )}
-
-          {activeTab === 'notices' && (
-            <button 
-              onClick={() => setShowAddNotice(true)}
-              className="px-6 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center gap-2 whitespace-nowrap"
-            >
-              <MessageSquare className="w-4 h-4" />
-              <span>Add New Notice</span>
-            </button>
-          )}
-
-          {activeTab === 'branches' && (
-            <button 
-              onClick={() => setIsAddingBranch(true)}
-              className="px-6 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center gap-2 whitespace-nowrap"
-            >
-              <School className="w-4 h-4" />
-              <span>Add New Branch</span>
-            </button>
-          )}
+          {/* Total Results Bar */}
+          <div className="bg-slate-50 border-t border-slate-100 px-4 py-2.5 flex items-center justify-between text-xs text-slate-600">
+            <span className="font-medium flex items-center gap-2">
+              <span>Total Results:</span>
+              <span className="font-bold text-slate-900 bg-white px-2.5 py-0.5 rounded-md border border-slate-200 shadow-xs">
+                {activeTab === 'students' && filteredStudents.length}
+                {activeTab === 'applications' && filteredApps.length}
+                {activeTab === 'attendance' && filteredAttendance.length}
+                {activeTab === 'incharges' && filteredIncharges.length}
+                {activeTab === 'notices' && filteredNotices.length}
+                {activeTab === 'branches' && branchesList.length}
+              </span>
+            </span>
+          </div>
         </div>
 
         {/* List Content */}
@@ -1298,43 +1381,76 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-100">
-                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Title</th>
-                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Branches</th>
+                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider w-1/2">Notice & Content</th>
+                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Target Branches</th>
                     <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Date</th>
                     <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">
-                  {notices.length === 0 ? (
+                  {filteredNotices.length === 0 ? (
                     <tr>
                       <td colSpan={4} className="px-6 py-12 text-center text-slate-400 italic">
-                        No notices sent yet.
+                        {searchTerm || branchFilter !== 'All' ? 'No notices match your search/filter.' : 'No notices sent yet.'}
                       </td>
                     </tr>
                   ) : (
-                    notices.map((notice) => (
-                      <tr key={notice.id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="px-6 py-6 font-bold text-slate-900">{notice.title}</td>
-                        <td className="px-6 py-6">
-                          <div className="flex flex-wrap gap-1">
+                    filteredNotices.map((notice) => (
+                      <tr key={notice.id} className="hover:bg-slate-50/50 transition-colors align-top">
+                        <td className="px-6 py-5">
+                          <div className="space-y-2 max-w-2xl">
+                            <div className="flex items-center gap-2">
+                              <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg shrink-0">
+                                <MessageSquare className="w-4 h-4" />
+                              </span>
+                              <h4 className="font-bold text-slate-900 text-base leading-snug">
+                                {notice.title}
+                              </h4>
+                            </div>
+                            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100 text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">
+                              {notice.content}
+                            </div>
+                            {notice.created_by && (
+                              <p className="text-[11px] text-slate-400 font-medium">
+                                Posted by: <span className="text-slate-600 font-semibold">{notice.created_by}</span>
+                              </p>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-6 py-5">
+                          <div className="flex flex-wrap gap-1.5 max-w-xs">
                             {notice.branches.map((b) => (
-                              <span key={b} className="px-2 py-0.5 bg-slate-100 rounded-full text-[10px] font-bold text-slate-600 whitespace-nowrap">
+                              <span key={b} className="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg text-xs font-semibold border border-indigo-100/60 whitespace-nowrap">
                                 {b}
                               </span>
                             ))}
                           </div>
                         </td>
-                        <td className="px-6 py-6 text-sm text-slate-500">
-                          {new Date(notice.created_at).toLocaleDateString()}
+                        <td className="px-6 py-5 text-sm text-slate-500 whitespace-nowrap">
+                          <span className="font-medium text-slate-800 block">
+                            {new Date(notice.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+                          </span>
+                          <span className="text-xs text-slate-400">
+                            {new Date(notice.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
                         </td>
-                        <td className="px-6 py-6 text-right">
-                          <button 
-                            onClick={() => handleDeleteNotice(notice.id)}
-                            className="p-2 text-slate-400 hover:text-red-600 transition-colors"
-                            title="Delete Notice"
-                          >
-                            <Trash2 className="w-5 h-5" />
-                          </button>
+                        <td className="px-6 py-5 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button 
+                              onClick={() => setEditingNotice(notice)}
+                              className="p-2 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all"
+                              title="Edit Notice"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button 
+                              onClick={() => handleDeleteNotice(notice.id)}
+                              className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all"
+                              title="Delete Notice"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -1622,10 +1738,15 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl p-8"
+              className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl p-8 max-h-[90vh] overflow-y-auto"
             >
               <div className="flex justify-between items-center mb-6">
-                <h3 className="text-xl font-bold text-slate-900">Add New Notice</h3>
+                <div className="flex items-center gap-2">
+                  <div className="p-2 bg-indigo-50 rounded-xl text-indigo-600">
+                    <MessageSquare className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-xl font-bold text-slate-900">Add New Notice</h3>
+                </div>
                 <button onClick={() => setShowAddNotice(false)} className="text-slate-400 hover:text-slate-600">
                   <CloseIcon className="w-6 h-6" />
                 </button>
@@ -1637,7 +1758,8 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                   <input 
                     type="text" 
                     required
-                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all"
+                    placeholder="Enter notice title"
+                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-semibold text-slate-900"
                     value={newNotice.title}
                     onChange={(e) => setNewNotice({...newNotice, title: e.target.value})}
                   />
@@ -1646,17 +1768,33 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                   <label className="text-xs font-bold text-slate-400 uppercase">Content</label>
                   <textarea 
                     required
-                    rows={4}
-                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all resize-none"
+                    rows={5}
+                    placeholder="Enter notice body and detailed instructions..."
+                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all resize-none text-slate-700 leading-relaxed"
                     value={newNotice.content}
                     onChange={(e) => setNewNotice({...newNotice, content: e.target.value})}
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 uppercase block mb-2">Select Branches</label>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="flex justify-between items-center">
+                    <label className="text-xs font-bold text-slate-400 uppercase">Select Branches</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (newNotice.branches.length === branchesList.length) {
+                          setNewNotice({ ...newNotice, branches: [] });
+                        } else {
+                          setNewNotice({ ...newNotice, branches: branchesList.map(b => b.name) });
+                        }
+                      }}
+                      className="text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                    >
+                      {newNotice.branches.length === branchesList.length ? 'Deselect All' : 'Select All'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 max-h-48 overflow-y-auto p-1">
                     {branchesList.map(b => (
-                      <label key={b.id} className="flex items-center gap-2 p-3 rounded-xl border border-slate-100 hover:bg-slate-50 cursor-pointer transition-all">
+                      <label key={b.id} className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-100 hover:bg-slate-50 cursor-pointer transition-all">
                         <input 
                           type="checkbox"
                           checked={newNotice.branches.includes(b.name)}
@@ -1668,19 +1806,143 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                           }}
                           className="w-4 h-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
                         />
-                        <span className="text-sm font-medium text-slate-700">{b.name}</span>
+                        <span className="text-xs font-medium text-slate-700">{b.name}</span>
                       </label>
                     ))}
                   </div>
+                  {newNotice.branches.length === 0 && (
+                    <p className="text-[10px] text-red-500 font-bold">Please select at least one branch</p>
+                  )}
                 </div>
                 
-                <button 
-                  type="submit"
-                  disabled={isUpdating === 'adding-notice'}
-                  className="w-full py-4 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 disabled:opacity-60"
-                >
-                  {isUpdating === 'adding-notice' ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Send Notice'}
+                <div className="flex gap-3 pt-4">
+                  <button 
+                    type="button"
+                    onClick={() => setShowAddNotice(false)}
+                    className="flex-1 py-3 border border-slate-200 text-slate-600 font-bold rounded-xl hover:bg-slate-50 transition-all text-sm"
+                  >
+                    Cancel
+                  </button>
+                  <button 
+                    type="submit"
+                    disabled={isUpdating === 'adding-notice' || newNotice.branches.length === 0}
+                    className="flex-1 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 text-sm"
+                  >
+                    {isUpdating === 'adding-notice' ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Send Notice'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+
+        {/* Edit Notice Modal */}
+        {editingNotice && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setEditingNotice(null)}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+            />
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl p-8 max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex justify-between items-center mb-6">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 bg-indigo-50 rounded-xl text-indigo-600">
+                    <Pencil className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-xl font-bold text-slate-900">Edit Notice</h3>
+                </div>
+                <button onClick={() => setEditingNotice(null)} className="text-slate-400 hover:text-slate-600">
+                  <CloseIcon className="w-6 h-6" />
                 </button>
+              </div>
+              
+              <form onSubmit={handleUpdateNotice} className="space-y-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-400 uppercase">Notice Title</label>
+                  <input 
+                    type="text" 
+                    required
+                    placeholder="Enter notice title"
+                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-semibold text-slate-900"
+                    value={editingNotice.title}
+                    onChange={(e) => setEditingNotice({...editingNotice, title: e.target.value})}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-400 uppercase">Content / Message</label>
+                  <textarea 
+                    required
+                    rows={5}
+                    placeholder="Enter notice body and detailed instructions..."
+                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all resize-none text-slate-700 leading-relaxed"
+                    value={editingNotice.content}
+                    onChange={(e) => setEditingNotice({...editingNotice, content: e.target.value})}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <div className="flex justify-between items-center">
+                    <label className="text-xs font-bold text-slate-400 uppercase">Target Branches</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (editingNotice.branches.length === branchesList.length) {
+                          setEditingNotice({ ...editingNotice, branches: [] });
+                        } else {
+                          setEditingNotice({ ...editingNotice, branches: branchesList.map(b => b.name) });
+                        }
+                      }}
+                      className="text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                    >
+                      {editingNotice.branches.length === branchesList.length ? 'Deselect All' : 'Select All'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 max-h-48 overflow-y-auto p-1">
+                    {branchesList.map(b => (
+                      <label key={b.id} className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-100 hover:bg-slate-50 cursor-pointer transition-all">
+                        <input 
+                          type="checkbox"
+                          checked={editingNotice.branches.includes(b.name)}
+                          onChange={(e) => {
+                            const branches = e.target.checked 
+                              ? [...editingNotice.branches, b.name]
+                              : editingNotice.branches.filter(item => item !== b.name);
+                            setEditingNotice({...editingNotice, branches});
+                          }}
+                          className="w-4 h-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                        />
+                        <span className="text-xs font-medium text-slate-700">{b.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {editingNotice.branches.length === 0 && (
+                    <p className="text-[10px] text-red-500 font-bold">Please select at least one branch</p>
+                  )}
+                </div>
+                
+                <div className="flex gap-3 pt-4">
+                  <button 
+                    type="button"
+                    onClick={() => setEditingNotice(null)}
+                    className="flex-1 py-3 border border-slate-200 text-slate-600 font-bold rounded-xl hover:bg-slate-50 transition-all text-sm"
+                  >
+                    Cancel
+                  </button>
+                  <button 
+                    type="submit"
+                    disabled={isUpdating === 'updating-notice' || editingNotice.branches.length === 0}
+                    className="flex-1 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 disabled:opacity-60 text-sm"
+                  >
+                    {isUpdating === 'updating-notice' ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Save Changes'}
+                  </button>
+                </div>
               </form>
             </motion.div>
           </div>

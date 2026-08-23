@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import { 
+  Home,
   LogOut, 
   Users, 
   CheckCircle, 
@@ -26,7 +28,8 @@ import {
   School,
   User,
   Camera,
-  BookOpen
+  BookOpen,
+  RotateCcw
 } from 'lucide-react';
 import FaceRegistration from './FaceRegistration';
 
@@ -445,31 +448,42 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
     return matchesSearch && matchesStatus && matchesBranch;
   });
 
+  const filteredActiveCount = filteredStudents.filter(s => s.status === 'Active' || !s.status).length;
+  const filteredPendingCount = filteredStudents.filter(s => s.status === 'Pending').length;
+  const filteredSuspendedCount = filteredStudents.filter(s => s.status === 'Suspended').length;
+
+  const filteredApprovedApps = filteredApps.filter(a => a.status === 'approved').length;
+  const filteredPendingApps = filteredApps.filter(a => a.status === 'pending_branch').length;
+  const filteredRejectedApps = filteredApps.filter(a => a.status === 'rejected').length;
+
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
       {/* Dashboard Header */}
       <header className="bg-white border-b border-slate-200 px-4 lg:px-8 py-4 flex justify-between items-center sticky top-0 z-40">
-        <div className="flex items-center gap-4">
+        <Link to="/" className="flex items-center gap-4 group hover:opacity-90 transition-opacity">
           <img src={PSS_LOGO} alt="PSS Logo" className="w-10 h-10 rounded-full" referrerPolicy="no-referrer" />
           <div>
-            <h1 className="text-lg font-bold text-slate-800 leading-tight">PSS Incharge Dashboard</h1>
+            <h1 className="text-lg font-bold text-slate-800 leading-tight group-hover:text-blue-600 transition-colors">PSS Incharge Dashboard</h1>
             <p className="text-xs font-medium text-slate-500">{inchargeBranches.join(', ')} Branch Portal</p>
           </div>
-        </div>
+        </Link>
         <div className="flex items-center gap-3">
+          <Link 
+            to="/"
+            className="flex items-center gap-2 px-3.5 py-2 border border-slate-200 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-bold text-sm transition-all shadow-sm"
+            title="Back to Home"
+          >
+            <Home className="w-4 h-4 text-slate-500" />
+            <span className="hidden sm:inline">Back to Home</span>
+          </Link>
           <button 
             onClick={onChangePassword}
-            className="p-2 text-slate-400 hover:text-slate-900 transition-colors"
-            title="Settings"
+            className="flex items-center gap-2 px-3 py-2 text-slate-500 hover:text-slate-900 hover:bg-slate-50 transition-colors rounded-xl border border-slate-200 font-bold text-sm shadow-sm"
+            title="Settings & Security"
+            aria-label="Settings"
           >
-            <Settings className="w-5 h-5" />
-          </button>
-          <button 
-            onClick={handleLogoutClick}
-            className="flex items-center gap-2 px-4 py-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-bold text-sm transition-all"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Logout</span>
+            <Settings className="w-4 h-4 text-slate-500" />
+            <span className="hidden sm:inline">Settings</span>
           </button>
         </div>
       </header>
@@ -547,93 +561,103 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
         </div>
 
         {/* Table Controls */}
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex flex-col md:flex-row gap-4 items-center">
-          <div className="relative flex-1 w-full">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-            <input 
-              type="text" 
-              placeholder={`Search by Name, Father's Name, Email, Mobile, College, Branch...`}
-              className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-          </div>
-
-          <div className="flex items-center gap-2 w-full md:w-auto">
-            <Filter className="w-5 h-5 text-slate-400" />
-            <select 
-              value={branchFilter}
-              onChange={(e) => setBranchFilter(e.target.value)}
-              className="px-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all bg-white text-sm font-medium"
-            >
-              <option value="All">All My Branches</option>
-              {inchargeBranches.map(b => (
-                <option key={b} value={b}>{b}</option>
-              ))}
-            </select>
-          </div>
-
-          {activeTab === 'students' && (
-            <>
-              <div className="flex items-center gap-2 w-full md:w-auto">
-                <select 
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                  className="px-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all bg-white text-sm font-medium"
-                >
-                  <option value="Logged In">Active</option>
-                  <option value="Not Logged In">Pending</option>
-                  <option value="Suspended">Suspended</option>
-                  <option value="All">All Status</option>
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2 w-full md:w-auto">
-                <select 
-                  value={classFilter}
-                  onChange={(e) => setClassFilter(e.target.value)}
-                  className="px-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all bg-white text-sm font-medium"
-                >
-                  <option value="All">All Classes/Courses</option>
-                  <option value="10th">School (10th)</option>
-                  <option value="Intermediate">Intermediate</option>
-                  <option value="Diploma">Diploma</option>
-                  <option value="B.Tech">B.Tech</option>
-                  <option value="Degree">Degree</option>
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2 w-full md:w-auto">
-                <select 
-                  value={yearFilter}
-                  onChange={(e) => setYearFilter(e.target.value)}
-                  className="px-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all bg-white text-sm font-medium"
-                >
-                  <option value="All">All Years</option>
-                  <option value="1st">1st Year</option>
-                  <option value="2nd">2nd Year</option>
-                  <option value="3rd">3rd Year</option>
-                  <option value="4th">4th Year</option>
-                </select>
-              </div>
-            </>
-          )}
-
-          {activeTab === 'applications' && (
-            <div className="flex items-center gap-2 w-full md:w-auto">
-              <Filter className="w-5 h-5 text-slate-400" />
-              <select 
-                value={appFilter}
-                onChange={(e) => setAppFilter(e.target.value)}
-                className="px-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all bg-white text-sm font-medium"
-              >
-                <option value="All">All Status</option>
-                <option value="pending_branch">Pending</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-              </select>
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+          <div className="p-4 flex flex-col md:flex-row gap-4 items-stretch md:items-center">
+            <div className="relative flex-1 w-full">
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+              <input 
+                type="text" 
+                placeholder={`Search by Name, Father's Name, Email, Mobile, College, Branch...`}
+                className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all text-sm"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
             </div>
-          )}
+
+            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+              <div className="flex items-center gap-1.5 text-slate-500 text-xs font-bold shrink-0">
+                <Filter className="w-4 h-4 text-slate-400" />
+                <span className="md:hidden text-slate-600">Filters:</span>
+              </div>
+
+              <select 
+                value={branchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                className="flex-1 sm:flex-none min-w-[130px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm"
+              >
+                <option value="All">All My Branches</option>
+                {inchargeBranches.map(b => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </select>
+
+              {activeTab === 'students' && (
+                <>
+                  <select 
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                    className="flex-1 sm:flex-none min-w-[120px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm font-sans"
+                  >
+                    <option value="Logged In">Active</option>
+                    <option value="Not Logged In">Pending</option>
+                    <option value="Suspended">Suspended</option>
+                    <option value="All">All Status</option>
+                  </select>
+
+                  <select 
+                    value={classFilter}
+                    onChange={(e) => setClassFilter(e.target.value)}
+                    className="flex-1 sm:flex-none min-w-[130px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm font-sans"
+                  >
+                    <option value="All">All Classes/Courses</option>
+                    <option value="10th">School (10th)</option>
+                    <option value="Intermediate">Intermediate</option>
+                    <option value="Diploma">Diploma</option>
+                    <option value="B.Tech">B.Tech</option>
+                    <option value="Degree">Degree</option>
+                  </select>
+
+                  <select 
+                    value={yearFilter}
+                    onChange={(e) => setYearFilter(e.target.value)}
+                    className="flex-1 sm:flex-none min-w-[110px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm font-sans"
+                  >
+                    <option value="All">All Years</option>
+                    <option value="1st">1st Year</option>
+                    <option value="2nd">2nd Year</option>
+                    <option value="3rd">3rd Year</option>
+                    <option value="4th">4th Year</option>
+                  </select>
+                </>
+              )}
+
+              {activeTab === 'applications' && (
+                <select 
+                  value={appFilter}
+                  onChange={(e) => setAppFilter(e.target.value)}
+                  className="flex-1 sm:flex-none min-w-[130px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm"
+                >
+                  <option value="All">All Status</option>
+                  <option value="pending_branch">Pending</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+              )}
+            </div>
+          </div>
+
+          {/* Total Results Bar */}
+          <div className="bg-slate-50 border-t border-slate-100 px-4 py-2.5 flex items-center justify-between text-xs text-slate-600">
+            <span className="font-medium flex items-center gap-2">
+              <span>Total Results:</span>
+              <span className="font-bold text-slate-900 bg-white px-2.5 py-0.5 rounded-md border border-slate-200 shadow-xs">
+                {activeTab === 'students' && filteredStudents.length}
+                {activeTab === 'applications' && filteredApps.length}
+                {activeTab === 'attendance' && attendanceLogs.length}
+                {activeTab === 'notices' && notices.length}
+              </span>
+            </span>
+          </div>
         </div>
 
         {/* List Content */}

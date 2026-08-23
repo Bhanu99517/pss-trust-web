@@ -624,7 +624,12 @@ function AppContent() {
         <Route path="/change-password" element={
           user ? (
             <ChangePassword 
-              chairmanEmail={chairmanEmail}
+              chairmanEmail={user?.email || chairmanEmail}
+              userRole={userRole}
+              onLogout={async () => {
+                await supabase.auth.signOut();
+                navigate('/');
+              }}
               onBack={() => {
                 if (userRole === 'chairman') {
                   navigate('/chairman-dashboard');
@@ -637,7 +642,7 @@ function AppContent() {
             />
           ) : (
             <div className="p-20 text-center">
-              <p className="mb-4 text-slate-600">Access denied. Please login as Chairman.</p>
+              <p className="mb-4 text-slate-600">Access denied. Please login to access Settings.</p>
               <Link to="/admin-login" className="text-slate-900 font-bold hover:underline">Admin Login</Link>
             </div>
           )
