@@ -55,7 +55,7 @@ export default function Home() {
       {/* Hero Section */}
       <section id="home" className="relative pt-12 lg:pt-20 pb-20 lg:pb-32 px-6 lg:px-8 bg-slate-50 overflow-hidden" style={{ paddingTop: '30px', paddingLeft: '35px', paddingRight: '35px', paddingBottom: '45px' }}>
         <img
-          src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/7173b553-2c48-4f0a-9338-6c5ee1e3814d/3bb4fa2b-b035-434f-b680-e519beab1a0c.png"
+          src="/images/PSS-Banner.png"
           alt="bg"
           className="w-full h-full object-cover"
         />

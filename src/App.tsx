@@ -324,7 +324,24 @@ function Layout() {
                 />
                 <div className="flex flex-col">
                   <span className="text-slate-900 font-extrabold text-xl tracking-tight leading-none mb-1">PSS Trust</span>
-                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em]">Charitable Foundation</span>
+                  <span className="text-xs text-slate-500 font-medium">
+                    Build by{" "}
+                    <a 
+                      href="https://whynotwe.vercel.app" 
+                      target="_blank" 
+                      rel="noopener noreferrer" 
+                      className="font-black text-sm tracking-tight hover:opacity-80 transition-opacity inline-flex items-baseline ml-0.5"
+                    >
+                      <span style={{ color: '#00B8D9' }}>Wh</span>
+                      <span style={{ color: '#8EA87D' }}>y</span>
+                      <span style={{ color: '#FF6C00' }}>N</span>
+                      <span style={{ color: '#FF584A' }}>o</span>
+                      <span style={{ color: '#FF497A' }}>t</span>
+                      <span style={{ color: '#FF38A2' }}>W</span>
+                      <span style={{ color: '#BE3BF2' }}>e</span>
+                      <span style={{ color: '#BE3BF2' }}>.</span>
+                    </a>
+                  </span>
                 </div>
               </div>
 
