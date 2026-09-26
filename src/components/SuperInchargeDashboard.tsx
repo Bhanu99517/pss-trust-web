@@ -28,8 +28,11 @@ import {
   Pencil,
   Camera,
   BookOpen,
-  RotateCcw
+  RotateCcw,
+  Download,
+  FileSpreadsheet
 } from 'lucide-react';
+import { exportJsonToExcel, exportMultiSheetExcel } from '../utils/exportToExcel';
 import FaceRegistration from './FaceRegistration';
 
 const PSS_LOGO = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/a84f56a0-4104-45b1-8c19-e9d129a3f77f.jpg";
@@ -44,6 +47,7 @@ interface Student {
   mother_mobile?: string;
   dob?: string;
   gender?: string;
+  cast?: string;
   email: string;
   mobile_number: string;
   address?: string;
@@ -241,6 +245,19 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
     e.preventDefault();
     if (!editingStudent) return;
 
+    const is10thClass = (editingStudent.class_standard || '').toLowerCase().trim() === '10th' || (editingStudent.course_type || '').toLowerCase().trim() === '10th';
+
+    if (!is10thClass) {
+      if (!editingStudent.mobile_number || !editingStudent.mobile_number.trim()) {
+        alert('Student Mobile Number is mandatory for classes/courses other than 10th Class.');
+        return;
+      }
+      if (!editingStudent.email || !editingStudent.email.trim()) {
+        alert('Student Email Address is mandatory for classes/courses other than 10th Class.');
+        return;
+      }
+    }
+
     setIsUpdating(editingStudent.id);
     try {
       const { error } = await supabase
@@ -253,8 +270,9 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
           mother_mobile: editingStudent.mother_mobile,
           dob: editingStudent.dob,
           gender: editingStudent.gender,
-          email: editingStudent.email,
-          mobile_number: editingStudent.mobile_number,
+          cast: editingStudent.cast || null,
+          email: editingStudent.email?.trim() || null,
+          mobile_number: editingStudent.mobile_number?.trim() || null,
           address: editingStudent.address,
           trust_branch: editingStudent.trust_branch,
           ssc_school: editingStudent.ssc_school,
@@ -447,6 +465,110 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
   const filteredPendingApps = filteredApps.filter(a => a.status.startsWith('pending')).length;
   const filteredRejectedApps = filteredApps.filter(a => a.status === 'rejected').length;
 
+  const getFormattedStudentsForExport = (list: Student[]) => {
+    return list.map((s, index) => ({
+      'S.No': index + 1,
+      'Student ID (Trust ID)': s.trust_id || 'N/A',
+      'Full Name': s.full_name || 'N/A',
+      'Status': s.status || 'Active',
+      'Trust Branch': s.trust_branch || 'N/A',
+      'Gender': s.gender || 'N/A',
+      'Caste / Category': s.cast || 'N/A',
+      'Date of Birth': s.dob || 'N/A',
+      'Email Address': s.email || 'N/A',
+      'Mobile Number': s.mobile_number || 'N/A',
+      "Father's Name": s.father_name || 'N/A',
+      "Father's Mobile": s.father_mobile || 'N/A',
+      "Mother's Name": s.mother_name || 'N/A',
+      "Mother's Mobile": s.mother_mobile || 'N/A',
+      'Residential Address': s.address || 'N/A',
+      'Course Type': s.course_type || 'N/A',
+      'Class / Standard': s.class_standard || 'N/A',
+      'College / Institution': s.college_name || 'N/A',
+      'Branch / Stream': s.branch || 'N/A',
+      'Year of Joining': s.year_of_joining || 'N/A',
+      'PIN / Roll Number': s.pin_number || 'N/A',
+      '10th School': s.ssc_school || 'N/A',
+      '10th Board': s.ssc_board || 'N/A',
+      '10th Pass Year': s.ssc_year || 'N/A',
+      '10th Percentage / GPA': s.ssc_percentage ? `${s.ssc_percentage}%` : 'N/A',
+      'Diploma Percentage': s.diploma_percentage ? `${s.diploma_percentage}%` : 'N/A',
+      'B.Tech College': s.btech_college || 'N/A',
+      'B.Tech Branch': s.btech_branch || 'N/A',
+      'B.Tech Year': s.btech_year || 'N/A',
+      'B.Tech PIN': s.btech_pin || 'N/A',
+      'University': s.university_name || 'N/A',
+      'Registered Date': s.created_at ? new Date(s.created_at).toLocaleString() : 'N/A'
+    }));
+  };
+
+  const getFormattedApplicationsForExport = (list: FeeApplication[]) => {
+    return list.map((app, index) => ({
+      'S.No': index + 1,
+      'Application ID': app.id,
+      'Student ID': app.student_id || 'N/A',
+      'Applicant Full Name': app.full_name || 'N/A',
+      'Trust Branch': app.trust_branch || 'N/A',
+      'Application Status': app.status || 'N/A',
+      'College Name': app.college_name || 'N/A',
+      'PIN Number': app.pin_number || app.pin_no || 'N/A',
+      'Phone Number': app.phone_number || app.phone_no || 'N/A',
+      'Email': app.email || 'N/A',
+      'Requesting For': app.requesting_for || 'N/A',
+      'Contribution Amount': app.contribution || 'N/A',
+      'Live Trust Attendance (%)': app.live_trust_attendance != null ? `${app.live_trust_attendance}%` : 'N/A',
+      'Submitted Trust Attendance (%)': app.trust_attendance ? `${app.trust_attendance}%` : 'N/A',
+      'College Attendance (%)': app.college_attendance ? `${app.college_attendance}%` : 'N/A',
+      'Academic Year': app.academic_year || 'N/A',
+      'CEEP Rank': app.ceep_rank || 'N/A',
+      'ECET Rank': app.ecet_rank || 'N/A',
+      'Branch Incharge Remarks': app.branch_incharge_comment || 'N/A',
+      'Super Incharge Remarks': app.super_incharge_comment || 'N/A',
+      'Chairman Remarks': app.chairman_comment || 'N/A',
+      'Application Date': app.date || (app.created_at ? new Date(app.created_at).toLocaleDateString() : 'N/A'),
+      'Document URL': app.file_url || 'N/A',
+      'Submission Timestamp': app.created_at ? new Date(app.created_at).toLocaleString() : 'N/A'
+    }));
+  };
+
+  const getCurrentTabName = () => {
+    switch (activeTab) {
+      case 'students': return 'Students';
+      case 'applications': return 'Fee Applications';
+      default: return 'Data';
+    }
+  };
+
+  const getCurrentFilteredCount = () => {
+    switch (activeTab) {
+      case 'students': return filteredStudents.length;
+      case 'applications': return filteredApps.length;
+      default: return 0;
+    }
+  };
+
+  const handleExportActiveTabToExcel = () => {
+    const dateStr = new Date().toISOString().split('T')[0];
+    const filterSuffix = branchFilter !== 'All' ? `_${branchFilter}` : '';
+
+    if (activeTab === 'students') {
+      const formatted = getFormattedStudentsForExport(filteredStudents);
+      exportJsonToExcel(formatted, `PSS_SuperIncharge_Students_Complete${filterSuffix}_${dateStr}`, 'Students');
+    } else if (activeTab === 'applications') {
+      const formatted = getFormattedApplicationsForExport(filteredApps);
+      exportJsonToExcel(formatted, `PSS_SuperIncharge_Applications${filterSuffix}_${dateStr}`, 'Applications');
+    }
+  };
+
+  const handleExportAllTabsToExcel = () => {
+    const dateStr = new Date().toISOString().split('T')[0];
+    const sheets = [
+      { name: 'Students', data: getFormattedStudentsForExport(filteredStudents) },
+      { name: 'Fee Applications', data: getFormattedApplicationsForExport(filteredApps) },
+    ];
+    exportMultiSheetExcel(sheets, `PSS_SuperIncharge_Export_${dateStr}`);
+  };
+
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-white">
@@ -636,14 +758,71 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
           </div>
 
           {/* Total Results Bar */}
-          <div className="bg-slate-50 border-t border-slate-100 px-4 py-2.5 flex items-center justify-between text-xs text-slate-600">
-            <span className="font-medium flex items-center gap-2">
-              <span>Total Results:</span>
-              <span className="font-bold text-slate-900 bg-white px-2.5 py-0.5 rounded-md border border-slate-200 shadow-xs">
-                {activeTab === 'students' && filteredStudents.length}
-                {activeTab === 'applications' && filteredApps.length}
+          <div className="bg-slate-50 border-t border-slate-100 px-4 py-2.5 flex flex-wrap gap-2 items-center justify-between text-xs text-slate-600">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium flex items-center gap-2">
+                <span>Total Results:</span>
+                <span className="font-bold text-slate-900 bg-white px-2.5 py-0.5 rounded-md border border-slate-200 shadow-xs">
+                  {activeTab === 'students' && filteredStudents.length}
+                  {activeTab === 'applications' && filteredApps.length}
+                </span>
               </span>
-            </span>
+
+              {/* Active Filter Badges */}
+              {(branchFilter !== 'All' || filter !== 'All' || classFilter !== 'All' || yearFilter !== 'All' || (activeTab === 'applications' && appFilter !== 'All') || searchTerm.trim()) && (
+                <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-500 border-l border-slate-200 pl-2">
+                  <span>Filtered by:</span>
+                  {branchFilter !== 'All' && (
+                    <span className="bg-emerald-50 text-emerald-700 font-semibold px-2 py-0.5 rounded border border-emerald-200">
+                      Branch: {branchFilter}
+                    </span>
+                  )}
+                  {activeTab === 'students' && filter !== 'All' && (
+                    <span className="bg-blue-50 text-blue-700 font-semibold px-2 py-0.5 rounded border border-blue-200">
+                      Status: {filter}
+                    </span>
+                  )}
+                  {activeTab === 'students' && classFilter !== 'All' && (
+                    <span className="bg-indigo-50 text-indigo-700 font-semibold px-2 py-0.5 rounded border border-indigo-200">
+                      Class: {classFilter}
+                    </span>
+                  )}
+                  {activeTab === 'students' && yearFilter !== 'All' && (
+                    <span className="bg-amber-50 text-amber-700 font-semibold px-2 py-0.5 rounded border border-amber-200">
+                      Year: {yearFilter}
+                    </span>
+                  )}
+                  {activeTab === 'applications' && appFilter !== 'All' && (
+                    <span className="bg-purple-50 text-purple-700 font-semibold px-2 py-0.5 rounded border border-purple-200">
+                      Status: {appFilter}
+                    </span>
+                  )}
+                  {searchTerm.trim() && (
+                    <span className="bg-slate-200 text-slate-800 font-semibold px-2 py-0.5 rounded border border-slate-300 max-w-[120px] truncate">
+                      "{searchTerm}"
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Export Actions inside Total Results Bar */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleExportActiveTabToExcel}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold rounded-lg shadow-sm hover:shadow transition-all text-xs cursor-pointer group"
+                title={`Export ${getCurrentTabName()} (${getCurrentFilteredCount()} rows) with complete data to Excel (.xlsx)`}
+              >
+                <svg className="w-3.5 h-3.5 fill-current text-white shrink-0" viewBox="0 0 24 24">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zM6 20V4h7v5h5v11H6z"/>
+                  <path d="M8.5 13.5l1.8 2.5-1.8 2.5h1.5l1-1.6 1 1.6h1.5l-1.8-2.5 1.8-2.5h-1.5l-1 1.6-1-1.6H8.5z"/>
+                </svg>
+                <span>Export to Excel</span>
+                <span className="bg-emerald-700/90 text-[10px] px-1.5 py-0.2 rounded font-semibold text-emerald-100">
+                  {getCurrentFilteredCount()}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1215,6 +1394,10 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
                         <p className="text-sm font-bold text-slate-700 capitalize">{selectedStudent.gender || 'N/A'}</p>
                       </div>
                       <div>
+                        <p className="text-[10px] text-slate-400 font-bold uppercase">Caste / Category</p>
+                        <p className="text-sm font-bold text-slate-700">{selectedStudent.cast || 'N/A'}</p>
+                      </div>
+                      <div>
                         <p className="text-[10px] text-slate-400 font-bold uppercase">Contact</p>
                         <p className="text-sm font-bold text-slate-700">{selectedStudent.mobile_number}</p>
                         <p className="text-xs text-slate-500">{selectedStudent.email}</p>
@@ -1505,23 +1688,66 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
                       </select>
                     </div>
                     <div className="space-y-2">
-                      <label className="text-xs font-bold text-slate-400 uppercase">Mobile</label>
-                      <input 
-                        type="tel" required
+                      <label className="text-xs font-bold text-slate-400 uppercase">Caste / Category</label>
+                      <select 
                         className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
-                        value={editingStudent.mobile_number || ''}
-                        onChange={(e) => setEditingStudent({...editingStudent, mobile_number: e.target.value})}
-                      />
+                        value={editingStudent.cast || ''}
+                        onChange={(e) => setEditingStudent({...editingStudent, cast: e.target.value})}
+                      >
+                        <option value="">Select Caste</option>
+                        <option value="SC">SC</option>
+                        <option value="ST">ST</option>
+                        <option value="BC-A">BC-A</option>
+                        <option value="BC-B">BC-B</option>
+                        <option value="BC-C">BC-C</option>
+                        <option value="BC-D">BC-D</option>
+                        <option value="OBC">OBC</option>
+                        <option value="OC">OC</option>
+                      </select>
                     </div>
-                    <div className="md:col-span-2 space-y-2">
-                      <label className="text-xs font-bold text-slate-400 uppercase">Email</label>
-                      <input 
-                        type="email" required
-                        className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
-                        value={editingStudent.email || ''}
-                        onChange={(e) => setEditingStudent({...editingStudent, email: e.target.value})}
-                      />
-                    </div>
+                    {(() => {
+                      const is10thClass = (editingStudent.class_standard || '').toLowerCase().trim() === '10th' || (editingStudent.course_type || '').toLowerCase().trim() === '10th';
+                      return (
+                        <>
+                          <div className="space-y-2">
+                            <label className="text-xs font-bold text-slate-400 uppercase flex items-center justify-between">
+                              <span>Student Mobile</span>
+                              {is10thClass ? (
+                                <span className="text-[11px] text-emerald-600 font-semibold lowercase tracking-normal bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">Optional for 10th</span>
+                              ) : (
+                                <span className="text-[11px] text-red-500 font-semibold tracking-normal">* Required</span>
+                              )}
+                            </label>
+                            <input 
+                              type="tel"
+                              required={!is10thClass}
+                              placeholder={is10thClass ? "Optional for 10th Class" : "Enter 10-digit mobile number"}
+                              className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
+                              value={editingStudent.mobile_number || ''}
+                              onChange={(e) => setEditingStudent({...editingStudent, mobile_number: e.target.value})}
+                            />
+                          </div>
+                          <div className="md:col-span-2 space-y-2">
+                            <label className="text-xs font-bold text-slate-400 uppercase flex items-center justify-between">
+                              <span>Student Email</span>
+                              {is10thClass ? (
+                                <span className="text-[11px] text-emerald-600 font-semibold lowercase tracking-normal bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">Optional for 10th</span>
+                              ) : (
+                                <span className="text-[11px] text-red-500 font-semibold tracking-normal">* Required</span>
+                              )}
+                            </label>
+                            <input 
+                              type="email"
+                              required={!is10thClass}
+                              placeholder={is10thClass ? "Optional for 10th Class" : "student@example.com"}
+                              className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
+                              value={editingStudent.email || ''}
+                              onChange={(e) => setEditingStudent({...editingStudent, email: e.target.value})}
+                            />
+                          </div>
+                        </>
+                      );
+                    })()}
                     <div className="space-y-2">
                        <label className="text-xs font-bold text-slate-400 uppercase">Trust Branch</label>
                        <select 

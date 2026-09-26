@@ -808,6 +808,7 @@ async function startServer() {
         father_occupation: formData.fatherOccupation || null,
         mother_occupation: formData.motherOccupation || null,
         class_standard: formData.classStandard || null,
+        cast: formData.cast || null,
       };
 
       if (!isSchoolStudent) {
@@ -831,9 +832,17 @@ async function startServer() {
         studentData.year_of_joining = year;
       }
 
-      const { error: dbError } = await supabaseAdmin
+      let { error: dbError } = await supabaseAdmin
         .from('students')
         .insert([studentData]);
+
+      // If the 'cast' column has not been added to Supabase yet, retry without cast so registration succeeds
+      if (dbError && dbError.message && (dbError.message.includes('cast') || dbError.code === 'PGRST204')) {
+        console.warn("Retrying student insert without 'cast' column:", dbError.message);
+        delete studentData.cast;
+        const retryResult = await supabaseAdmin.from('students').insert([studentData]);
+        dbError = retryResult.error;
+      }
 
       if (dbError) {
         throw new Error('Failed to save student profile: ' + dbError.message);

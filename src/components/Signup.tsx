@@ -27,6 +27,7 @@ export default function Signup({ onBack, onSuccess }: SignupProps) {
     motherName: '',
     dob: '',
     gender: 'male',
+    cast: '',
     mobileNumber: '',
     fatherMobile: '',
     motherMobile: '',
@@ -104,6 +105,11 @@ export default function Signup({ onBack, onSuccess }: SignupProps) {
     e.preventDefault();
 
     const mobileRegex = /^[6-9]\d{9}$/;
+
+    if (!formData.cast) {
+      alert('Please select your caste / category from the dropdown.');
+      return;
+    }
 
     // Father and Mother mobiles are required for all students (including school)
     if (!mobileRegex.test(formData.fatherMobile)) {
@@ -647,6 +653,33 @@ export default function Signup({ onBack, onSuccess }: SignupProps) {
                       {branches.map(b => (
                         <option key={b} value={b}>{b}</option>
                       ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Caste / Category</label>
+                  <div className="relative">
+                    <svg className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                    </svg>
+                    <select 
+                      required
+                      name="cast"
+                      value={formData.cast}
+                      onChange={handleInputChange}
+                      className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-100 bg-slate-50 focus:bg-white focus:border-slate-300 outline-none transition-all appearance-none font-medium text-slate-800"
+                      id="select-cast"
+                    >
+                      <option value="">Select Caste / Category</option>
+                      <option value="SC">SC</option>
+                      <option value="ST">ST</option>
+                      <option value="BC-A">BC-A</option>
+                      <option value="BC-B">BC-B</option>
+                      <option value="BC-C">BC-C</option>
+                      <option value="BC-D">BC-D</option>
+                      <option value="OBC">OBC</option>
+                      <option value="OC">OC</option>
                     </select>
                   </div>
                 </div>

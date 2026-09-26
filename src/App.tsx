@@ -30,30 +30,102 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
-const Signup = lazy(() => import('./components/Signup'));
-const FaceRegistration = lazy(() => import('./components/FaceRegistration'));
-const Attendance = lazy(() => import('./components/Attendance'));
-const AdminLogin = lazy(() => import('./components/AdminLogin'));
-const AdminOtp = lazy(() => import('./components/AdminOtp'));
-const ChairmanDashboard = lazy(() => import('./components/ChairmanDashboard'));
-const SuperInchargeDashboard = lazy(() => import('./components/SuperInchargeDashboard'));
-const InchargeDashboard = lazy(() => import('./components/InchargeDashboard'));
-const FeeApplication = lazy(() => import('./components/FeeApplication'));
-const CheckStatus = lazy(() => import('./components/CheckStatus'));
-const StudentAttendance = lazy(() => import('./components/StudentAttendance'));
-const ChangePassword = lazy(() => import('./components/ChangePassword'));
+import Signup from './components/Signup';
+import Home from './pages/Home';
 
-const Home = lazy(() => import('./pages/Home'));
-const About = lazy(() => import('./pages/About'));
-const Impact = lazy(() => import('./pages/Impact'));
-const Contact = lazy(() => import('./pages/Contact'));
-const Gallery = lazy(() => import('./pages/Gallery'));
-const SuccessStories = lazy(() => import('./pages/SuccessStories'));
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  factory: () => Promise<{ default: T }>
+) {
+  return lazy(async () => {
+    try {
+      return await factory();
+    } catch (error: any) {
+      console.warn('Dynamic import failed, retrying module load...', error);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        return await factory();
+      } catch (retryError) {
+        const key = 'module_retry_' + window.location.pathname;
+        if (!sessionStorage.getItem(key)) {
+          sessionStorage.setItem(key, '1');
+          window.location.reload();
+        }
+        throw retryError;
+      }
+    }
+  });
+}
 
-const PrivacyPolicy = lazy(() => import('./components/policies/PrivacyPolicy'));
-const TermsOfService = lazy(() => import('./components/policies/TermsOfService'));
-const DataRetention = lazy(() => import('./components/policies/DataRetention'));
-const CookiePolicy = lazy(() => import('./components/policies/CookiePolicy'));
+class ErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; error: any }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+
+  static getDerivedStateFromError(error: any) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: any, errorInfo: any) {
+    console.error('Unhandled app error:', error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+          <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full text-center space-y-4 border border-slate-100">
+            <div className="w-14 h-14 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto">
+              <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+            </div>
+            <h2 className="text-xl font-bold text-slate-900">Something went wrong</h2>
+            <p className="text-sm text-slate-500">
+              A module or component failed to load. Please click below to refresh the page.
+            </p>
+            <button
+              onClick={() => {
+                sessionStorage.clear();
+                window.location.reload();
+              }}
+              className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-all shadow-md cursor-pointer"
+            >
+              Refresh Application
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const FaceRegistration = lazyWithRetry(() => import('./components/FaceRegistration'));
+const Attendance = lazyWithRetry(() => import('./components/Attendance'));
+const AdminLogin = lazyWithRetry(() => import('./components/AdminLogin'));
+const AdminOtp = lazyWithRetry(() => import('./components/AdminOtp'));
+const ChairmanDashboard = lazyWithRetry(() => import('./components/ChairmanDashboard'));
+const SuperInchargeDashboard = lazyWithRetry(() => import('./components/SuperInchargeDashboard'));
+const InchargeDashboard = lazyWithRetry(() => import('./components/InchargeDashboard'));
+const FeeApplication = lazyWithRetry(() => import('./components/FeeApplication'));
+const CheckStatus = lazyWithRetry(() => import('./components/CheckStatus'));
+const StudentAttendance = lazyWithRetry(() => import('./components/StudentAttendance'));
+const ChangePassword = lazyWithRetry(() => import('./components/ChangePassword'));
+
+const About = lazyWithRetry(() => import('./pages/About'));
+const Impact = lazyWithRetry(() => import('./pages/Impact'));
+const Contact = lazyWithRetry(() => import('./pages/Contact'));
+const Gallery = lazyWithRetry(() => import('./pages/Gallery'));
+const SuccessStories = lazyWithRetry(() => import('./pages/SuccessStories'));
+
+const PrivacyPolicy = lazyWithRetry(() => import('./components/policies/PrivacyPolicy'));
+const TermsOfService = lazyWithRetry(() => import('./components/policies/TermsOfService'));
+const DataRetention = lazyWithRetry(() => import('./components/policies/DataRetention'));
+const CookiePolicy = lazyWithRetry(() => import('./components/policies/CookiePolicy'));
 
 import { supabase } from './supabaseClient';
 import { User } from '@supabase/supabase-js';
@@ -506,12 +578,13 @@ function AppContent() {
   }
 
   return (
-    <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="w-10 h-10 border-4 border-slate-200 border-t-teal-700 rounded-full animate-spin" />
-      </div>
-    }>
-      <Routes>
+    <ErrorBoundary>
+      <Suspense fallback={
+        <div className="min-h-screen flex items-center justify-center bg-slate-50">
+          <div className="w-10 h-10 border-4 border-slate-200 border-t-teal-700 rounded-full animate-spin" />
+        </div>
+      }>
+        <Routes>
         <Route element={<Layout />}>
           <Route path="/" element={<Home />} />
         <Route path="/about-us" element={<About />} />
@@ -667,6 +740,7 @@ function AppContent() {
       </Route>
     </Routes>
     </Suspense>
+    </ErrorBoundary>
   );
 }
 

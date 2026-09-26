@@ -23,6 +23,7 @@ CREATE TABLE students (
     mother_name TEXT,
     dob DATE NOT NULL,
     gender TEXT,
+    "cast" TEXT,
     mobile_number TEXT NOT NULL,
     email TEXT,
     address TEXT,
