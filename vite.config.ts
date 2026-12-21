@@ -1,220 +1,438 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import path from 'path';
-import { defineConfig, loadEnv } from 'vite';
+import path from 'node:path';
+import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-const SUPABASE_IMAGES = [
-  // Logo & Chairman
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/a84f56a0-4104-45b1-8c19-e9d129a3f77f.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/09572fd3-89d2-44ec-a9ad-be7ef63729bf.jpg",
-  // Gallery / Slider images
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/aff82b67-7639-4645-833e-b9d51e5441e6.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/9015272e-26b9-46f8-ad31-b931f292a3d1.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/36fd1bc9-9df7-43ec-8686-90df6c5d31dc.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/93220445-fe4a-42c6-9cac-08abeb372b38.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/3e5bcc9c-59e6-44eb-9016-076f7cbfadfd.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/739400e4-e418-4e8a-9c42-cddfa08d7544.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/b266f044-4c1c-4f3b-823f-f9cea6aaabf0.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/deee7881-f390-43b3-9c48-2289be3d1067.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/269bea2b-93f7-433f-9e30-2f13f923c179.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/6e40a619-8b3a-47a5-a418-3a089321fdbe.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/56a3bbfc-333d-447b-930c-772395f60a4f.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/1b98bad8-6919-4bda-bd84-d618ac5b59b5.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/05f365dd-b90a-4695-bf65-23c1d90c535a.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/2a1ba494-c713-4c53-b762-a49c12092de9.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/fb0bcef2-81a3-449f-9c3f-fc65c2ca2a4c.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/8e64ce0b-a89b-496a-bddf-4a358a89a962.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/1a1e03a0-2967-46b5-89ae-10dcd796aa1e.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/f101dc7a-f22c-4a8b-b455-75bc633e676b.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/0c9a2501-4f02-455e-b622-4e78b22064a5.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/da27a9a3-4a74-4654-846e-bc73d8942e11.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/57a8bd18-ca38-40ca-a16d-057981b54064.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/02dd4002-b2f6-4351-8162-272e904f32f7.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/e374ed58-81a8-45ac-ad7e-453f09ace2ab.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/974e4549-30b9-4cce-9a10-4ea107da6b4f.png",
-  // ab6540cd bucket images
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/855f571e-bf2a-49af-8489-ecd2a9620a83.jpeg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/c69529a8-311a-419f-adeb-df9cd3af9438.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/1ad28687-e12b-4c93-92ea-471e5a0a5eea.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/a7aad6d0-99e3-4bba-bd7d-079d8ca44759.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/76199a7d-ee77-4da8-8c15-0e8fbca6edc9.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/bcae1156-b60a-49d8-ade8-480babbc0c30.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/c49da551-52b4-43a0-857c-634310904541.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/59b362e2-a3c9-4fe8-a389-8d76018d85d5.webp",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/94a3be94-860f-4fee-80e1-47708d0fbbd9.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/976fd28d-8f32-435a-acea-0d4333088197.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/b57e5e3a-6913-4c1b-84f2-71cdd2b6d582.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/9776d871-24c9-477e-aa8e-55c04ea6b8d4.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/7a0d93cf-5ae7-4d6a-bf3c-211359def5ec.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/e06ee21f-20cb-4d33-b854-4a28db1058c7.jpg",
-  "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/63e678fc-7588-4fa1-8e27-26c5eb0f6482.jpg",
+// Keep this domain aligned with index.html, sitemap.xml and vercel.json.
+const SITE_URL = 'https://pss-trust.vercel.app';
+const SITE_NAME = 'PSS Trust';
+const SOCIAL_IMAGE = SITE_URL + '/images/PSS-Banner.png';
+
+type SeoPage = {
+  route: string;
+  title: string;
+  description: string;
+  label: string;
+  schemaType?: 'WebPage' | 'AboutPage' | 'ContactPage' | 'CollectionPage';
+  indexable: boolean;
+};
+
+// These paths match the actual React Router routes in src/App.tsx.
+// The homepage already has its own Organization/NGO and WebSite JSON-LD.
+const PAGES: SeoPage[] = [
+  {
+    route: '/about-us',
+    title: 'About PSS Trust | Student Welfare NGO in Hyderabad',
+    description: 'Learn about PSS Trust, its history since 2003, educational mission, founder, teams and support for underprivileged students in Telangana.',
+    label: 'About Us',
+    schemaType: 'AboutPage',
+    indexable: true,
+  },
+  {
+    route: '/our-impact',
+    title: 'Our Impact | Education & Student Support | PSS Trust',
+    description: 'Explore the educational impact of PSS Trust, student achievements, diploma and engineering pathways, and welfare support services.',
+    label: 'Our Impact',
+    indexable: true,
+  },
+  {
+    route: '/success-stories',
+    title: 'Student Success Stories | PSS Trust Hyderabad',
+    description: 'Read inspiring student success stories and discover how education, mentorship and career guidance help PSS Trust beneficiaries build their futures.',
+    label: 'Success Stories',
+    schemaType: 'CollectionPage',
+    indexable: true,
+  },
+  {
+    route: '/gallery',
+    title: 'Gallery | PSS Trust Education & Welfare Activities',
+    description: 'Explore photographs of PSS Trust educational programs, student achievements, community outreach and welfare activities in Hyderabad.',
+    label: 'Gallery',
+    schemaType: 'CollectionPage',
+    indexable: true,
+  },
+  {
+    route: '/contact-us',
+    title: 'Contact PSS Trust | Miyapur, Hyderabad, Telangana',
+    description: 'Find the PSS Trust office in Miyapur, Hyderabad, along with contact phone numbers, email addresses and directions for general enquiries.',
+    label: 'Contact Us',
+    schemaType: 'ContactPage',
+    indexable: true,
+  },
+  {
+    route: '/privacy-policy',
+    title: 'Privacy Policy | PSS Trust',
+    description: 'Learn how PSS Trust describes the collection, use, protection and handling of information associated with its student portal.',
+    label: 'Privacy Policy',
+    indexable: true,
+  },
+  {
+    route: '/terms-of-service',
+    title: 'Terms of Service | PSS Trust',
+    description: 'Read the terms of use and responsibilities for users of the PSS Trust website and student management portal.',
+    label: 'Terms of Service',
+    indexable: true,
+  },
+  {
+    route: '/cookie-policy',
+    title: 'Cookie Policy | PSS Trust',
+    description: 'Read the PSS Trust website cookie policy and information about browser storage and related preferences.',
+    label: 'Cookie Policy',
+    indexable: true,
+  },
+  {
+    route: '/data-retention',
+    title: 'Data Retention Policy | PSS Trust',
+    description: 'Read the data retention policy for the PSS Trust student portal and information about the retention of records.',
+    label: 'Data Retention',
+    indexable: true,
+  },
+
+  // Transactional and administrative screens must not be indexed.
+  // noindex is a search directive, NOT an authorization or security control.
+  ...[
+    ['/signup', 'Student Registration'],
+    ['/face-registration', 'Face Registration'],
+    ['/daily-attendance', 'Daily Attendance'],
+    ['/student-attendance', 'Student Attendance'],
+    ['/fee-application', 'Fee Application'],
+    ['/check-status', 'Application Status'],
+    ['/admin-login', 'Admin Login'],
+    ['/admin-otp', 'Admin Verification'],
+    ['/chairman-login', 'Chairman Login'],
+    ['/incharge-login', 'Incharge Login'],
+    ['/chairman-otp', 'Chairman Verification'],
+    ['/incharge-otp', 'Incharge Verification'],
+    ['/chairman-dashboard', 'Chairman Dashboard'],
+    ['/super-incharge-dashboard', 'Super Incharge Dashboard'],
+    ['/incharge-dashboard', 'Branch Incharge Dashboard'],
+    ['/change-password', 'Change Password'],
+  ].map(([route, label]): SeoPage => ({
+    route,
+    label,
+    title: label + ' | PSS Trust Student Portal',
+    description: 'PSS Trust student management portal.',
+    indexable: false,
+  })),
 ];
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, '.', '');
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function appendToHead(html: string, markup: string): string {
+  if (!/<\/head\s*>/i.test(html)) {
+    throw new Error('Missing closing head tag in the built index.html.');
+  }
+  return html.replace(/<\/head\s*>/i, () => '    ' + markup + '\n  </head>');
+}
+
+function setMeta(
+  html: string,
+  attribute: 'name' | 'property',
+  key: string,
+  value: string,
+): string {
+  const pattern = new RegExp(
+    '<meta\\b[^>]*\\b' +
+      attribute +
+      '\\s*=\\s*["\']' +
+      escapeRegExp(key) +
+      '["\'][^>]*>',
+    'gi',
+  );
+  const tag =
+    '<meta ' +
+    attribute +
+    '="' +
+    escapeHtml(key) +
+    '" content="' +
+    escapeHtml(value) +
+    '" />';
+
+  // Reinsert one copy to avoid duplicate or conflicting metadata.
+  return appendToHead(html.replace(pattern, ''), tag);
+}
+
+function setCanonical(html: string, url: string | null): string {
+  const withoutCanonical = html.replace(
+    /<link\b[^>]*\brel\s*=\s*["']canonical["'][^>]*>/gi,
+    '',
+  );
+
+  return url
+    ? appendToHead(
+        withoutCanonical,
+        '<link rel="canonical" href="' + escapeHtml(url) + '" />',
+      )
+    : withoutCanonical;
+}
+
+function createRouteHtml(template: string, page: SeoPage): string {
+  const pageUrl = SITE_URL + page.route;
+  let html = template.replace(
+    /<title\b[^>]*>[\s\S]*?<\/title>/gi,
+    '',
+  );
+  html = appendToHead(html, '<title>' + escapeHtml(page.title) + '</title>');
+
+  html = setMeta(html, 'name', 'description', page.description);
+  html = setMeta(
+    html,
+    'name',
+    'robots',
+    page.indexable ? 'index, follow, max-image-preview:large' : 'noindex, nofollow',
+  );
+  html = setCanonical(html, page.indexable ? pageUrl : null);
+
+  html = setMeta(html, 'property', 'og:type', 'website');
+  html = setMeta(html, 'property', 'og:url', pageUrl);
+  html = setMeta(html, 'property', 'og:site_name', SITE_NAME);
+  html = setMeta(html, 'property', 'og:title', page.title);
+  html = setMeta(html, 'property', 'og:description', page.description);
+  html = setMeta(html, 'property', 'og:image', SOCIAL_IMAGE);
+  html = setMeta(html, 'name', 'twitter:title', page.title);
+  html = setMeta(html, 'name', 'twitter:description', page.description);
+  html = setMeta(html, 'name', 'twitter:image', SOCIAL_IMAGE);
+
+  // Remove homepage-only NGO, WebSite and WebPage structured data from
+  // secondary pages. Give each public page its own page identity.
+  html = html.replace(
+    /<script\b[^>]*\btype\s*=\s*["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi,
+    '',
+  );
+
+  if (page.indexable) {
+    const graph = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': page.schemaType ?? 'WebPage',
+          '@id': pageUrl + '#webpage',
+          url: pageUrl,
+          name: page.title,
+          description: page.description,
+          inLanguage: 'en-IN',
+          isPartOf: { '@id': SITE_URL + '/#website' },
+          about: { '@id': SITE_URL + '/#organization' },
+          breadcrumb: { '@id': pageUrl + '#breadcrumb' },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          '@id': pageUrl + '#breadcrumb',
+          itemListElement: [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: SITE_NAME,
+              item: SITE_URL + '/',
+            },
+            {
+              '@type': 'ListItem',
+              position: 2,
+              name: page.label,
+              item: pageUrl,
+            },
+          ],
+        },
+      ],
+    };
+
+    const json = JSON.stringify(graph).replace(/</g, '\\u003c');
+    html = appendToHead(
+      html,
+      '<script type="application/ld+json">' + json + '</script>',
+    );
+  }
+
+  return html;
+}
+
+// Produces a separate final HTML document for every known route.
+// It uses Vite's already-built index.html so hashed JS/CSS references,
+// the app root, and the PWA registration are preserved.
+function routeSeoPlugin(): Plugin {
   return {
-    plugins: [
-      react(),
-      tailwindcss(),
-      VitePWA({
-        registerType: 'autoUpdate',
-        manifest: {
-          name: 'PSS Trust Student Portal',
-          short_name: 'PSS Trust',
-          description: 'Student management portal for PSS Trust NGO',
-          id: '/',                          // ← fixes "add an id" warning
-          theme_color: '#1a1a2e',
-          background_color: '#ffffff',
-          display: 'standalone',
-          start_url: '/',
-          orientation: 'portrait',
-          icons: [
-            {
-              src: '/icon-192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any'
-            },
-            {
-              src: '/icon-192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'maskable'
-            },
-            {
-              src: '/icon-512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any'
-            },
-            {
-              src: '/icon-512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable'
-            },
-          ],
-          screenshots: [
-            {
-              src: '/screenshot-mobile.png',
-              sizes: '720x1600',
-              type: 'image/png',
-              form_factor: 'narrow',
-              label: 'Home Page'
-            },
-            {
-              src: '/screenshot-mobile-2.png',
-              sizes: '720x1600',
-              type: 'image/png',
-              form_factor: 'narrow',
-              label: 'About Us Page'
-            },
-              {
-              src: '/screenshot-mobile-3.png',
-              sizes: '720x1600',
-              type: 'image/png',
-              form_factor: 'narrow',
-              label: 'Our Impact Page'
-            },
-              {
-              src: '/screenshot-mobile-4.png',
-              sizes: '720x1600',
-              type: 'image/png',
-              form_factor: 'narrow',
-              label: 'Gallery Page'
-            },
-              {
-              src: '/screenshot-mobile-5.png',
-              sizes: '720x1600',
-              type: 'image/png',
-              form_factor: 'narrow',
-              label: 'Contact Us Page'
-            },
-              {
-              src: '/screenshot-mobile-6.png',
-              sizes: '720x1600',
-              type: 'image/png',
-              form_factor: 'narrow',
-              label: 'Student Registration'
-            },
-              {
-              src: '/screenshot-mobile-7.png',
-              sizes: '720x1600',
-              type: 'image/png',
-              form_factor: 'narrow',
-              label: 'daily attendance'
-            },
-              {
-              src: '/screenshot-mobile-8.png',
-              sizes: '720x1600',
-              type: 'image/png',
-              form_factor: 'narrow',
-              label: 'Fee Application'
-            },
-              {
-              src: '/screenshot-mobile-9.png',
-              sizes: '720x1600',
-              type: 'image/png',
-              form_factor: 'narrow',
-              label: 'Attendance Report'
-            },
-              {
-              src: '/screenshot-mobile-10.png',
-              sizes: '720x1600',
-              type: 'image/png',
-              form_factor: 'narrow',
-              label: 'Application Status'
-            },
-            {
-              src: '/screenshot-desktop.png',
-              sizes: '1905x1036',
-              type: 'image/png',
-              form_factor: 'wide',
-              label: 'PSS Trust Student Portal'
-            },
-          ],
-        },
-        workbox: {
-          // Cache local app files
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp}'],
-          globIgnores: ['**/models/**'],
-          // Cache all Supabase images at runtime
-          runtimeCaching: [
-            {
-              urlPattern: ({ url }) =>
-                url.origin === 'https://wojpyqvcargyffkyxfln.supabase.co',
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'supabase-images',
-                expiration: {
-                  maxEntries: 100,
-                  maxAgeSeconds: 60 * 60 * 24 * 365, // 1 year
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-          ],
-          // Pre-cache all image URLs so they're available immediately offline
-          additionalManifestEntries: SUPABASE_IMAGES.map((url) => ({
-            url,
-            revision: null,
-          })),
-        },
-      }),
-    ],
-    resolve: {
-      alias: {
-        '@': path.resolve(__dirname, '.'),
+    name: 'pss-trust-route-seo',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const homepage = bundle['index.html'];
+
+        if (!homepage || homepage.type !== 'asset') {
+          this.error('PSS Trust SEO: the built index.html could not be found.');
+          return;
+        }
+
+        const template =
+          typeof homepage.source === 'string'
+            ? homepage.source
+            : Buffer.from(homepage.source).toString('utf8');
+
+        for (const page of PAGES) {
+          const fileName = page.route.slice(1) + '.html';
+
+          if (bundle[fileName]) {
+            this.error('PSS Trust SEO: output file already exists: ' + fileName);
+          }
+
+          this.emitFile({
+            type: 'asset',
+            fileName,
+            source: createRouteHtml(template, page),
+          });
+        }
+
+        console.info(
+          '[PSS Trust SEO] Generated ' + PAGES.length + ' route-specific HTML files.',
+        );
       },
     },
-    optimizeDeps: {
-      exclude: ['face-api.js'],
-    },
-    server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
-    },
   };
+}
+
+const mobileScreenshots = [
+  'Home Page',
+  'About Us Page',
+  'Our Impact Page',
+  'Gallery Page',
+  'Contact Us Page',
+  'Student Registration',
+  'Daily Attendance',
+  'Fee Application',
+  'Attendance Report',
+  'Application Status',
+].map((label, index) => ({
+  src: index === 0
+    ? '/screenshot-mobile.png'
+    : '/screenshot-mobile-' + (index + 1) + '.png',
+  sizes: '720x1600',
+  type: 'image/png',
+  form_factor: 'narrow' as const,
+  label,
+}));
+
+export default defineConfig({
+  plugins: [
+    react(),
+    tailwindcss(),
+
+    VitePWA({
+      registerType: 'autoUpdate',
+
+      manifest: {
+        id: '/',
+        name: 'PSS Trust Student Portal',
+        short_name: 'PSS Trust',
+        description: 'Student management portal for PSS Trust NGO',
+        theme_color: '#1a1a2e',
+        background_color: '#ffffff',
+        display: 'standalone',
+        start_url: '/',
+        scope: '/',
+        orientation: 'portrait',
+        icons: [
+          { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+        screenshots: [
+          ...mobileScreenshots,
+          {
+            src: '/screenshot-desktop.png',
+            sizes: '1905x1036',
+            type: 'image/png',
+            form_factor: 'wide',
+            label: 'PSS Trust Student Portal',
+          },
+        ],
+      },
+
+      workbox: {
+        // Cache the app shell, not the entire photo library on install.
+        globPatterns: [
+          '**/*.{js,css,html,ico,woff,woff2}',
+          'icon-192.png',
+          'icon-512.png',
+          'images/PSS-Banner.png',
+        ],
+        globIgnores: ['**/models/**'],
+        cleanupOutdatedCaches: true,
+
+        // Known routes use their own precached .html files or the network.
+        // The homepage fallback must not replace route-specific SEO pages.
+        navigateFallback: '/index.html',
+        navigateFallbackAllowlist: [/^\/(?:\?.*)?$/],
+
+        runtimeCaching: [
+          {
+            // Only cache images in the site's static public image folders.
+            urlPattern: ({ url, request, sameOrigin }) =>
+              sameOrigin &&
+              request.destination === 'image' &&
+              (
+                url.pathname.startsWith('/images/') ||
+                url.pathname.startsWith('/PSS%20success%20stories/')
+              ),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'pss-public-local-images-v2',
+              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
+            // Only the existing public marketing-image folders.
+            // Never cache Supabase REST, Auth, OTP or private student data.
+            urlPattern: ({ url, request }) =>
+              request.destination === 'image' &&
+              url.origin === 'https://wojpyqvcargyffkyxfln.supabase.co' &&
+              (
+                url.pathname.startsWith(
+                  '/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/',
+                ) ||
+                url.pathname.startsWith(
+                  '/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/',
+                )
+              ),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'pss-public-gallery-images-v2',
+              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
+      },
+    }),
+
+    routeSeoPlugin(),
+  ],
+
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, '.'),
+    },
+  },
+
+  optimizeDeps: {
+    exclude: ['face-api.js'],
+  },
+
+  server: {
+    hmr: process.env.DISABLE_HMR !== 'true',
+  },
 });
