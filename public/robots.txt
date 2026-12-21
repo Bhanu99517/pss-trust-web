@@ -1,0 +1,9 @@
+# PSS Trust — crawler instructions
+# All paths except the API directory are crawlable.
+# Student/admin pages use noindex in their HTML and HTTP headers.
+
+User-agent: *
+Disallow: /api/
+Allow: /
+
+Sitemap: https://pss-trust.vercel.app/sitemap.xml

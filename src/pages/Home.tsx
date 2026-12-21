@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { CheckCircle2, ArrowRight, ChevronLeft, ChevronRight, BookOpen, Image, Sparkles } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { CheckCircle2, ArrowRight, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import LazyImage from '../components/LazyImage';
 
 const About = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/aff82b67-7639-4645-833e-b9d51e5441e6.jpg";
 
@@ -16,31 +15,65 @@ const About_4 = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/publ
 
 const About_5 = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/739400e4-e418-4e8a-9c42-cddfa08d7544.jpg";
 
-const stats = [
-  { number: '1,100+', label: 'Children completed Secondary School', color: 'text-emerald-600' },
-  { number: '800+', label: 'Diploma Engineers Educated & Employed', color: 'text-emerald-600' },
-  { number: '180+', label: 'Graduate Engineers in Reputed Organizations', color: 'text-emerald-600' },
-  { number: '85%', label: 'Are Girls – Educated & Employed', color: 'text-emerald-600' },
-];
-
 const supportServices = [
-  "Education till the Graduation and Post Graduation",
-  "One time meal, College fees, Exam fees, and Study materials",
-  "Transportation Facility",
-  "Provide Online and Offline Classes"
+  'Educational support through graduation and postgraduate studies',
+  'Meals, college fees, examination fees and study materials',
+  'Transportation facilities',
+  'Online and offline classes',
 ];
 
-const aboutImages = [About, About_1, About_2, About_3, About_4, About_5];
+// Descriptions correspond to the same photographs already used in the gallery.
+const aboutImages = [
+  { src: About, alt: 'PSS Trust student assembly' },
+  { src: About_1, alt: 'PSS Trust classroom activity' },
+  { src: About_2, alt: 'PSS Trust distribution camp' },
+  { src: About_3, alt: 'PSS Trust science laboratory' },
+  { src: About_4, alt: 'PSS Trust student achievement' },
+  { src: About_5, alt: 'PSS Trust seminar' },
+];
 
 export default function Home() {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const [isCarouselPaused, setIsCarouselPaused] = useState(false);
+  const [isCarouselVisible, setIsCarouselVisible] = useState(false);
+  const [isCarouselFocused, setIsCarouselFocused] = useState(false);
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const prefersReducedMotion = useReducedMotion();
+
+  // Avoid rotating and fetching photographs while the carousel is off-screen.
+  useEffect(() => {
+    const element = carouselRef.current;
+    if (!element) return;
+
+    if (typeof IntersectionObserver === 'undefined') {
+      setIsCarouselVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsCarouselVisible(entry.isIntersecting),
+      { threshold: 0.1 },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
-    const timer = setInterval(() => {
+    if (
+      !isCarouselVisible ||
+      isCarouselPaused ||
+      isCarouselFocused ||
+      prefersReducedMotion
+    ) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
       setCurrentImageIndex((prev) => (prev + 1) % aboutImages.length);
     }, 5000);
-    return () => clearInterval(timer);
-  }, []);
+
+    return () => window.clearInterval(timer);
+  }, [isCarouselVisible, isCarouselPaused, isCarouselFocused, prefersReducedMotion]);
 
   const nextImage = () => {
     setCurrentImageIndex((prev) => (prev + 1) % aboutImages.length);
@@ -53,40 +86,48 @@ export default function Home() {
   return (
     <div className="bg-white">
       {/* Hero Section */}
-      <section id="home" className="relative pt-12 lg:pt-20 pb-20 lg:pb-32 px-6 lg:px-8 bg-slate-50 overflow-hidden" style={{ paddingTop: '30px', paddingLeft: '35px', paddingRight: '35px', paddingBottom: '45px' }}>
+      <section id="home" aria-labelledby="home-heading" className="relative pt-12 lg:pt-20 pb-20 lg:pb-32 px-6 lg:px-8 bg-slate-50 overflow-hidden" style={{ paddingTop: '30px', paddingLeft: '35px', paddingRight: '35px', paddingBottom: '45px' }}>
         <img
           src="/images/PSS-Banner.png"
-          alt="bg"
-          className="w-full h-full object-cover"
+          alt="Potukuchi Somasundara Social Welfare and Charitable Trust (PSS Trust) banner"
+          width={1854}
+          height={848}
+          loading="eager"
+          fetchPriority="high"
+          className="w-full h-auto object-contain"
         />
         <div className="max-w-5xl mx-auto text-center relative z-10">
-          <motion.p 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="text-[10px] lg:text-xs font-bold text-emerald-600 uppercase tracking-[0.3em] mb-4 lg:mb-6"
-          >
+          <p className="text-[10px] lg:text-xs font-bold text-emerald-600 uppercase tracking-[0.3em] mb-4 lg:mb-6">
             Empowering Students Since 2003
-          </motion.p>
-          <motion.h2 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
+          </p>
+          <h1
+            id="home-heading"
             className="text-3xl sm:text-4xl lg:text-7xl font-serif font-bold text-slate-900 mb-6 lg:mb-8 leading-[1.2] lg:leading-[1.1]"
           >
-            Every Student Deserves <br className="hidden lg:block" /> Quality Education
-          </motion.h2>
-          <motion.p 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-            className="text-base lg:text-xl text-slate-600 max-w-3xl mx-auto leading-relaxed"
-          >
-            PSS (Potukuchi Somasundara Social Welfare & Charitable Trust) is an NGO dedicated to breaking financial barriers. mentorship, and the guidance they need to pursue higher education.
-          </motion.p>
+            PSS Trust: Quality Education <br className="hidden lg:block" /> for Every Student
+          </h1>
+          <p className="text-base lg:text-xl text-slate-600 max-w-3xl mx-auto leading-relaxed">
+            <strong className="font-semibold text-slate-800">Potukuchi Somasundara Social Welfare &amp; Charitable Trust (PSS Trust)</strong> is a registered non-profit organization in Miyapur, Hyderabad, Telangana. Since 2003, we have supported underprivileged students through education, academic assistance, mentoring and career guidance, helping them pursue higher studies and employment opportunities.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link
+              to="/about-us"
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-teal-700 text-white font-semibold text-sm hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            >
+              Learn About PSS Trust
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
+            <Link
+              to="/our-impact"
+              className="inline-flex items-center justify-center px-5 py-3 rounded-xl border border-slate-300 bg-white text-slate-800 font-semibold text-sm hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            >
+              Explore Our Impact
+            </Link>
+          </div>
         </div>
 
         {/* Decorative background elements */}
-        <div className="absolute top-0 left-0 w-full h-full opacity-5 pointer-events-none">
+        <div aria-hidden="true" className="absolute top-0 left-0 w-full h-full opacity-5 pointer-events-none">
           <div className="absolute top-1/4 -left-20 w-96 h-96 bg-emerald-400 rounded-full blur-3xl"></div>
           <div className="absolute bottom-1/4 -right-20 w-96 h-96 bg-indigo-400 rounded-full blur-3xl"></div>
         </div>
@@ -96,15 +137,15 @@ export default function Home() {
       <section id="about" className="py-16 lg:py-24 px-6 lg:px-8 max-w-7xl mx-auto flex flex-col gap-12 lg:gap-16" style={{ paddingTop: '25px' }}>
         {/* What's New Program Card - Full Width */}
         <div id="whats-new-card" className="relative text-left w-full py-6 lg:py-8 px-0 sm:pl-[45px] sm:pr-[45px] mx-0">
-          <h3 className="text-xl lg:text-3xl font-bold text-teal-800 tracking-tight mb-6 text-center">
-            What's New – School + Shiksha Setu Program
-          </h3>
-          
+          <h2 id="shiksha-setu-heading" className="text-xl lg:text-3xl font-bold text-teal-800 tracking-tight mb-6 text-center">
+            School + Shiksha Setu Program
+          </h2>
+
           <ul className="space-y-4 text-sm lg:text-base text-slate-700 leading-relaxed list-none pl-0 text-justify">
             <li className="flex gap-2.5 items-start">
               <span className="w-1.5 h-1.5 rounded-full bg-teal-500 mt-2 shrink-0" />
               <span>
-                PSS Trust proudly marks <strong className="font-semibold text-slate-900">23 years of service</strong> in supporting underprivileged children through education and long-term career guidance. As a registered NGO (Reg. No: 95/2003), our work focuses on helping students—especially girls—complete their school education successfully and move toward higher studies or skill-based careers that lead to stable livelihoods.
+                Since its establishment in 2003, PSS Trust has supported underprivileged children through education and long-term career guidance. As a registered NGO (Reg. No: 95/2003), our work focuses on helping students—especially girls—complete their school education successfully and move toward higher studies or skill-based careers that lead to stable livelihoods.
               </span>
             </li>
             <li className="flex gap-2.5 items-start">
@@ -144,31 +185,31 @@ export default function Home() {
 
           {/* Award Section */}
           <div className="space-y-6">
-            <h4 className="text-lg lg:text-2xl font-bold text-[#15803d] text-center italic tracking-tight font-sans">
+            <h2 className="text-lg lg:text-2xl font-bold text-[#15803d] text-center italic tracking-tight font-sans">
               "Sant Eshwer Samman 2025 – Best Social Service Award"
-            </h4>
-            
-            <div className="space-y-4 text-sm lg:text-base text-slate-700 leading-relaxed text-justify max-w-5xl mx-auto">
+            </h2>
+
+            <blockquote className="space-y-4 text-sm lg:text-base text-slate-700 leading-relaxed text-justify max-w-5xl mx-auto">
               <p>
                 I am truly humbled and deeply grateful to receive the <strong className="font-semibold text-rose-600">"Sant Eshwer Samman 2025 – Best Social Service Award"</strong> for our work in empowering BPL (Below Poverty Line) children through education and support.
               </p>
-              
+
               <p className="italic font-medium text-slate-800 border-l-2 border-teal-500 pl-4 py-1 text-left">
                 This honor belongs not just to me, but to every single person who believed in our mission — our dedicated volunteers, kind-hearted donors, passionate mentors, and the countless well-wishers who have walked this journey with us.
               </p>
-              
+
               <p>
                 When I founded PSS Trust, My vision was simple yet powerful — no child should be denied the right to education because of their circumstances. Today, seeing hundreds of young lives shine brighter is a reminder that compassion can transform communities.
               </p>
-              
+
               <p>
                 This award is a milestone, not a destination. It fuels our commitment to reach more children, open more doors of opportunity, and build a future where every child can dream fearlessly and achieve boundlessly.
               </p>
-              
+
               <p>
                 I extend my heartfelt gratitude to everyone who has supported us. Together, we are not just offering help — we are igniting hope.
               </p>
-            </div>
+            </blockquote>
 
             <div className="text-right pt-4 max-w-5xl mx-auto">
               <p className="font-bold text-slate-900 font-sans text-base lg:text-lg mb-0.5">– Potukuchi Srinivas</p>
@@ -179,32 +220,61 @@ export default function Home() {
 
         <div className="grid lg:grid-cols-2 gap-10 lg:gap-16 items-center px-0 sm:pl-[45px] sm:pr-[45px]">
           <div className="relative mt-8 lg:mt-0 group">
-            <div className="bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-100 relative aspect-[4/3]">
+            <div
+              ref={carouselRef}
+              role="region"
+              aria-label="PSS Trust activity photographs"
+              onFocusCapture={() => setIsCarouselFocused(true)}
+              onBlurCapture={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) {
+                  setIsCarouselFocused(false);
+                }
+              }}
+              className="bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-100 relative aspect-[4/3]"
+            >
               <AnimatePresence mode="wait">
                 <motion.img
                   key={currentImageIndex}
-                  src={aboutImages[currentImageIndex]}
-                  alt={`PSS Trust Team ${currentImageIndex + 1}`}
-                  initial={{ opacity: 0, x: 100 }}
+                  src={aboutImages[currentImageIndex].src}
+                  alt={aboutImages[currentImageIndex].alt}
+                  loading="lazy"
+                  decoding="async"
+                  initial={prefersReducedMotion ? false : { opacity: 0, x: 100 }}
                   animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -100 }}
-                  transition={{ duration: 0.5, ease: "easeInOut" }}
+                  exit={{ opacity: 0, x: prefersReducedMotion ? 0 : -100 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.5, ease: 'easeInOut' }}
                   className="absolute inset-0 w-full h-full object-cover"
                   referrerPolicy="no-referrer"
                 />
               </AnimatePresence>
 
+              {!prefersReducedMotion && (
+                <button
+                  type="button"
+                  onClick={() => setIsCarouselPaused((paused) => !paused)}
+                  aria-label={isCarouselPaused ? 'Play photo slideshow' : 'Pause photo slideshow'}
+                  aria-pressed={isCarouselPaused}
+                  className="absolute top-3 right-3 z-20 rounded-full bg-white/90 text-slate-900 shadow-lg p-2 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+                >
+                  {isCarouselPaused
+                    ? <Play className="w-4 h-4" aria-hidden="true" />
+                    : <Pause className="w-4 h-4" aria-hidden="true" />}
+                </button>
+              )}
+
               {/* Navigation Arrows */}
-              <button 
+              <button
+                type="button"
                 onClick={prevImage}
-                className="absolute left-4 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/80 text-slate-900 shadow-lg opacity-0 group-hover:opacity-100 transition-opacity z-20 hover:bg-white"
+                className="absolute left-4 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/80 text-slate-900 shadow-lg opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity z-20 hover:bg-white"
                 aria-label="Previous image"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
-              <button 
+              <button
+                type="button"
                 onClick={nextImage}
-                className="absolute right-4 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/80 text-slate-900 shadow-lg opacity-0 group-hover:opacity-100 transition-opacity z-20 hover:bg-white"
+                className="absolute right-4 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/80 text-slate-900 shadow-lg opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity z-20 hover:bg-white"
                 aria-label="Next image"
               >
                 <ChevronRight className="w-5 h-5" />
@@ -215,11 +285,13 @@ export default function Home() {
                 {aboutImages.map((_, idx) => (
                   <button
                     key={idx}
+                    type="button"
                     onClick={() => setCurrentImageIndex(idx)}
                     className={`w-2 h-2 rounded-full transition-all ${
                       idx === currentImageIndex ? 'bg-emerald-600 w-4' : 'bg-white/50'
                     }`}
                     aria-label={`Go to image ${idx + 1}`}
+                    aria-current={idx === currentImageIndex ? 'true' : undefined}
                   />
                 ))}
               </div>
@@ -234,46 +306,57 @@ export default function Home() {
 
             <div className="space-y-4 lg:space-y-6 text-sm lg:text-base text-slate-600 leading-relaxed text-justify">
               <p>
-                PSS Trust (NGO) <strong className="font-bold text-slate-900">“POTUKUCHI SOMASUNDARA SOCIAL WELFARE AND CHARITABLE TRUST , (Reg No: 95/2003)</strong> established in august 15, 2003. by Mr. Dr (H.C) P Srinivas on the name of his father P Somasundara Sastry( National award best Teacher awardee from AP)
+                <strong className="font-bold text-slate-900">PSS Trust — Potukuchi Somasundara Social Welfare and Charitable Trust</strong> (Registration No. 95/2003) was established on 15 August 2003 by Dr. (H.C.) P. Srinivas in memory of his father, P. Somasundara Sastry, an award-winning teacher from Andhra Pradesh.
               </p>
               <p>
-                Children from many Below Poverty Line families, migrant workers and daily wagers who study in government schools face several challenges to continue their secondary school and college education. The growing economic and cultural gaps in the society do not allow them to rise above their conditions. Boys keep dropping off from schools and work on meagre wages and girls keep getting married at early ages. These conditions either continue or keep worsening for generations unless there is intervention by the Civil Societies.
+                Children from Below Poverty Line (BPL) families, migrant-worker households and families of daily wage earners often face financial and social barriers to continuing their secondary and higher education. PSS Trust works to reduce those barriers through academic support, mentoring and career guidance, with particular attention to students who might otherwise leave school early.
               </p>
             </div>
+            <Link
+              to="/about-us"
+              className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-teal-700 hover:text-teal-900 hover:underline"
+            >
+              Learn more about the trust and its mission
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
           </div>
         </div>
       </section>
 
-
-
-
       {/* Student Prospects Section */}
-      <section id="student" className="py-16 lg:py-24 px-6 lg:px-8 max-w-7xl mx-auto">
-        <h2 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-slate-900 mb-8 lg:mb-12">Student Prospects at the Trust</h2>
-        
+      <section id="student" aria-labelledby="student-heading" className="py-16 lg:py-24 px-6 lg:px-8 max-w-7xl mx-auto">
+        <h2 id="student-heading" className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-slate-900 mb-8 lg:mb-12">Student Education and Career Support</h2>
+
         <div className="bg-white rounded-3xl border border-slate-200 shadow-xl p-6 lg:p-12">
-          <div className="grid lg:flex lg:flex-row gap-10 lg:gap-0">
-            <div className="lg:w-[721.2px] lg:mr-[-130px]">
+          <div className="grid lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-10 lg:gap-12">
+            <div className="min-w-0">
               <h3 className="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900 mb-6 lg:mb-8 text-center lg:text-left">
-                8 Year Career Path for Technical Education
+                8-Year Career Path for Technical Education
               </h3>
               <div className="flex flex-col sm:flex-row gap-6 lg:gap-8 items-center lg:items-start">
                 <div className="w-full sm:w-1/2 bg-slate-50 rounded-xl p-3 lg:p-4 border border-slate-200 overflow-hidden min-h-[220px] flex items-center justify-center">
-                  <LazyImage src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/3e32886a-6972-4c5d-a1e0-b718434e1850.png" alt="Career Path Diagram" className="w-full rounded-lg shadow-sm" />
+                  <img
+                    src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/3e32886a-6972-4c5d-a1e0-b718434e1850.png"
+                    alt="PSS Trust technical education career pathway from secondary school to diploma, engineering and employment"
+                    className="w-full rounded-lg shadow-sm"
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                  />
                 </div>
                 <div className="w-full sm:w-1/2">
                   <ul className="space-y-3 lg:space-y-4 text-sm lg:text-base text-slate-700 font-medium lg:text-left">
                     <li className="flex items-start gap-2 lg:gap-3">
                       <div className="w-1.5 h-1.5 lg:w-2 lg:h-2 rounded-full bg-slate-900 mt-2 shrink-0"></div>
-                      <span><span className="font-bold">9th Class</span> – Enrollment with Trust– Focus on Basics</span>
+                      <span><span className="font-bold">Class 9</span> – Enrollment with the Trust and foundation learning</span>
                     </li>
                     <li className="flex items-start gap-2 lg:gap-3">
                       <div className="w-1.5 h-1.5 lg:w-2 lg:h-2 rounded-full bg-slate-900 mt-2 shrink-0"></div>
-                      <span><span className="font-bold">10th Class</span> – Board exams and Polytechnic Entrance.</span>
+                      <span><span className="font-bold">Class 10</span> – Board examinations and polytechnic entrance preparation</span>
                     </li>
                     <li className="flex items-start gap-2 lg:gap-3">
                       <div className="w-1.5 h-1.5 lg:w-2 lg:h-2 rounded-full bg-slate-900 mt-2 shrink-0"></div>
-                      <span>Some students will also be selected for Vocational courses after the 10 class. These kids secure jobs after the completion of courses</span>
+                      <span>Selected students may pursue vocational courses after Class 10, with support toward employment after completing their training.</span>
                     </li>
                     <li className="flex items-start gap-2 lg:gap-3">
                       <div className="w-1.5 h-1.5 lg:w-2 lg:h-2 rounded-full bg-slate-900 mt-2 shrink-0"></div>
@@ -281,7 +364,7 @@ export default function Home() {
                     </li>
                     <li className="flex items-start gap-2 lg:gap-3">
                       <div className="w-1.5 h-1.5 lg:w-2 lg:h-2 rounded-full bg-slate-900 mt-2 shrink-0"></div>
-                      <span><span className="font-bold">Placement</span></span>
+                      <span><span className="font-bold">Placement support</span></span>
                     </li>
                     <li className="flex items-start gap-2 lg:gap-3">
                       <div className="w-1.5 h-1.5 lg:w-2 lg:h-2 rounded-full bg-slate-900 mt-2 shrink-0"></div>
@@ -289,14 +372,14 @@ export default function Home() {
                     </li>
                     <li className="flex items-start gap-2 lg:gap-3">
                       <div className="w-1.5 h-1.5 lg:w-2 lg:h-2 rounded-full bg-slate-900 mt-2 shrink-0"></div>
-                      <span><span className="font-bold">Placement</span></span>
+                      <span><span className="font-bold">Placement support</span></span>
                     </li>
                   </ul>
                 </div>
               </div>
             </div>
 
-            <div className="lg:w-[370.2px] lg:pl-0 lg:ml-[151px]">
+            <div className="min-w-0">
               <h3 className="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900 mb-6 lg:mb-8 text-center lg:text-left">
                 Our Support Services
               </h3>
@@ -311,7 +394,7 @@ export default function Home() {
                 </ul>
                 <div className="mt-8 pt-6 border-t border-slate-200">
                   <p className="text-xs lg:text-sm text-slate-500 italic">
-                    * All services are provided free of cost to eligible students from BPL families.
+                    All services are provided free of cost to eligible students from BPL families.
                   </p>
                 </div>
               </div>
@@ -334,7 +417,7 @@ export default function Home() {
 
           <div className="grid md:grid-cols-2 gap-8 lg:gap-12">
             {/* Success Stories Card */}
-            <div 
+            <div
               className="bg-white rounded-3xl border border-slate-200 shadow-lg p-8 lg:p-10 flex flex-col justify-between"
             >
               <div>
@@ -342,7 +425,7 @@ export default function Home() {
                   Success Stories
                 </h3>
                 <p className="text-sm lg:text-base text-slate-600 leading-relaxed mb-6 text-justify">
-                  Discover how our comprehensive support has empowered children from daily wager and BPL families to triumph over adversity. Read inspiring accounts of students who pursued technical educations, secured prestigious placements, and lifted their families into a dignified life of self-reliance.
+                  Discover the journeys of PSS Trust students who pursued technical education and built careers with support from the Trust. Their experiences illustrate the importance of access to education, mentoring and career guidance.
                 </p>
 
                 {/* Example Showcase */}
@@ -351,10 +434,14 @@ export default function Home() {
                   <div className="bg-slate-50/80 hover:bg-indigo-50/25 border border-slate-100 hover:border-indigo-100/80 rounded-xl p-3.5 flex flex-col sm:flex-row gap-3 items-center sm:items-start transition-all duration-300 shadow-sm hover:shadow-md relative overflow-hidden group">
                     {/* Profile Image */}
                     <div className="h-16 w-auto rounded-xl overflow-hidden border border-indigo-100/50 shadow-sm shrink-0 relative bg-white flex items-center justify-center group-hover:scale-105 group-hover:border-indigo-400/80 transition-all duration-300">
-                      <img 
-                        src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/c7b33b64-1168-4c6f-8d77-162c19d30813.png" 
-                        alt="Akula Kalyani" 
+                      <img
+                        src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/c7b33b64-1168-4c6f-8d77-162c19d30813.png"
+                        alt="Akula Kalyani, featured PSS Trust success story"
+                        width={502}
+                        height={682}
                         className="h-16 w-auto object-contain transition-transform duration-500 group-hover:scale-110"
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                       />
                     </div>
@@ -381,10 +468,14 @@ export default function Home() {
                   <div className="bg-slate-50/80 hover:bg-indigo-50/25 border border-slate-100 hover:border-indigo-100/80 rounded-xl p-3.5 flex flex-col sm:flex-row gap-3 items-center sm:items-start transition-all duration-300 shadow-sm hover:shadow-md relative overflow-hidden group">
                     {/* Profile Image */}
                     <div className="h-16 w-auto rounded-xl overflow-hidden border border-indigo-100/50 shadow-sm shrink-0 relative bg-white flex items-center justify-center group-hover:scale-105 group-hover:border-indigo-400/80 transition-all duration-300">
-                      <img 
-                        src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/89b265d8-84a4-4bf9-ae69-7c148c262fb2.png" 
-                        alt="Ala Sravanthi" 
+                      <img
+                        src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/89b265d8-84a4-4bf9-ae69-7c148c262fb2.png"
+                        alt="Ala Sravanthi, featured PSS Trust success story"
+                        width={534}
+                        height={732}
                         className="h-16 w-auto object-contain transition-transform duration-500 group-hover:scale-110"
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                       />
                     </div>
@@ -409,18 +500,18 @@ export default function Home() {
                 </div>
               </div>
               <div>
-                <Link 
-                  to="/success-stories" 
+                <Link
+                  to="/success-stories"
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-md shadow-indigo-600/10 hover:shadow-lg hover:shadow-indigo-600/20 active:translate-y-0.5 transition-all"
                 >
-                  <span>View More Stories</span>
+                  <span>View Student Success Stories</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>
             </div>
 
             {/* Gallery Card */}
-            <div 
+            <div
               className="bg-white rounded-3xl border border-slate-200 shadow-lg p-8 lg:p-10 flex flex-col justify-between"
             >
               <div>
@@ -428,61 +519,79 @@ export default function Home() {
                   Our Gallery
                 </h3>
                 <p className="text-sm lg:text-base text-slate-600 leading-relaxed mb-6 text-justify">
-                  Walk through the captured moments of our educational seminars, community outreach events, classroom achievements, and distribution camps. View a vibrant visual chronicle of our activities, the smiles we nurture, and the active support system at our branches.
+                  Explore PSS Trust photographs of educational seminars, classroom activities, community outreach, distribution camps and student achievements at our branches.
                 </p>
 
                 {/* Example Showcase */}
                 <div className="mt-6 mb-8 grid grid-cols-3 gap-3">
                   <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
-                    <LazyImage 
-                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/739400e4-e418-4e8a-9c42-cddfa08d7544.jpg" 
-                      alt="Seminar Moment" 
-                      className="w-full h-full object-cover" 
+                    <img
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/739400e4-e418-4e8a-9c42-cddfa08d7544.jpg"
+                      alt="PSS Trust seminar moment"
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
                     />
                   </div>
                   <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
-                    <LazyImage 
-                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/aff82b67-7639-4645-833e-b9d51e5441e6.jpg" 
-                      alt="Student Assembly" 
-                      className="w-full h-full object-cover" 
+                    <img
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/aff82b67-7639-4645-833e-b9d51e5441e6.jpg"
+                      alt="PSS Trust student assembly"
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
                     />
                   </div>
                   <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
-                    <LazyImage 
-                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/9015272e-26b9-46f8-ad31-b931f292a3d1.jpg" 
-                      alt="Classroom Activity" 
-                      className="w-full h-full object-cover" 
+                    <img
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/9015272e-26b9-46f8-ad31-b931f292a3d1.jpg"
+                      alt="PSS Trust classroom activity"
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
                     />
                   </div>
                   <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
-                    <LazyImage 
-                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/36fd1bc9-9df7-43ec-8686-90df6c5d31dc.jpg" 
-                      alt="Distribution Camp" 
-                      className="w-full h-full object-cover" 
+                    <img
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/36fd1bc9-9df7-43ec-8686-90df6c5d31dc.jpg"
+                      alt="PSS Trust distribution camp"
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
                     />
                   </div>
                   <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
-                    <LazyImage 
-                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/93220445-fe4a-42c6-9cac-08abeb372b38.jpg" 
-                      alt="Science Lab" 
-                      className="w-full h-full object-cover" 
+                    <img
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/93220445-fe4a-42c6-9cac-08abeb372b38.jpg"
+                      alt="PSS Trust science lab"
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
                     />
                   </div>
                   <div className="aspect-[4/3] rounded-xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
-                    <LazyImage 
-                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/3e5bcc9c-59e6-44eb-9016-076f7cbfadfd.jpg" 
-                      alt="Student Achievement" 
-                      className="w-full h-full object-cover" 
+                    <img
+                      src="https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/3e5bcc9c-59e6-44eb-9016-076f7cbfadfd.jpg"
+                      alt="PSS Trust student achievement"
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
                     />
                   </div>
                 </div>
               </div>
               <div>
-                <Link 
-                  to="/gallery" 
+                <Link
+                  to="/gallery"
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-bold text-white bg-teal-600 hover:bg-teal-700 rounded-xl shadow-md shadow-teal-600/10 hover:shadow-lg hover:shadow-teal-600/20 active:translate-y-0.5 transition-all"
                 >
-                  <span>View More Gallery</span>
+                  <span>View PSS Trust Gallery</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>
@@ -497,21 +606,22 @@ export default function Home() {
           <div className="bg-slate-50 rounded-3xl border border-slate-200 shadow-md p-8 lg:p-12 flex flex-col md:flex-row items-center gap-10 lg:gap-16">
             {/* Government Seal Image */}
             <div className="shrink-0 flex items-center justify-center">
-              <img 
-                src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/eb9a1a85-8c7a-48f0-9ee7-2c7d96c7e74a.jpg" 
-                alt="Government Recognition Seal" 
+              <img
+                src="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/eb9a1a85-8c7a-48f0-9ee7-2c7d96c7e74a.jpg"
+                alt="Government Recognition Seal"
                 className="object-contain hover:scale-105 transition-transform duration-300"
                 style={{ width: '215px', height: '200px', padding: '0px', margin: '0px' }}
                 referrerPolicy="no-referrer"
                 loading="lazy"
+                decoding="async"
               />
             </div>
-            
+
             {/* Certifications and details */}
             <div className="flex-1 w-full">
-              <h3 className="text-xl sm:text-2xl lg:text-3xl font-bold text-[#046A6A] tracking-tight mb-6 text-center md:text-left font-serif">
+              <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold text-[#046A6A] tracking-tight mb-6 text-center md:text-left font-serif">
                 Recognized and Certified by Government Authorities
-              </h3>
+              </h2>
               <ul className="space-y-4 text-sm sm:text-base lg:text-lg text-slate-700 font-semibold list-none pl-0 text-left">
                 <li className="flex gap-4 items-center">
                   <span className="flex items-center justify-center w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 shrink-0">
@@ -551,10 +661,72 @@ export default function Home() {
                       <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/>
                     </svg>
                   </span>
-                  <span>Darpan / Nithi Aayog Certificate</span>
+                  <span>NGO Darpan / NITI Aayog Certificate</span>
                 </li>
               </ul>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Useful public information for students, parents and supporters. */}
+      <section
+        id="frequently-asked-questions"
+        aria-labelledby="faq-heading"
+        className="py-16 lg:py-20 bg-slate-50 px-6 lg:px-8 border-t border-slate-100"
+      >
+        <div className="max-w-5xl mx-auto">
+          <h2 id="faq-heading" className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-slate-900 text-center mb-8 lg:mb-10">
+            Frequently Asked Questions
+          </h2>
+
+          <div className="grid sm:grid-cols-2 gap-5 lg:gap-6">
+            <article className="rounded-2xl bg-white border border-slate-200 p-6">
+              <h3 className="font-bold text-lg text-slate-900 mb-2">Who does PSS Trust support?</h3>
+              <p className="text-sm lg:text-base text-slate-600 leading-relaxed">
+                PSS Trust supports underprivileged students, particularly students from Below Poverty Line (BPL) families. Its School + Shiksha Setu Program provides academic and career guidance for Class 9 and Class 10 students in government schools. For current eligibility requirements, contact the Trust.
+              </p>
+            </article>
+
+            <article className="rounded-2xl bg-white border border-slate-200 p-6">
+              <h3 className="font-bold text-lg text-slate-900 mb-2">What educational support is available?</h3>
+              <p className="text-sm lg:text-base text-slate-600 leading-relaxed">
+                Eligible students receive support with education, study materials, fees, meals, classes, mentoring and career pathways, including technical and vocational education. Read more about the Trust's educational work on the{' '}
+                <Link to="/our-impact" className="font-semibold text-teal-700 hover:underline">Our Impact page</Link>.
+              </p>
+            </article>
+
+            <article className="rounded-2xl bg-white border border-slate-200 p-6">
+              <h3 className="font-bold text-lg text-slate-900 mb-2">How do students use the PSS Trust Student Portal?</h3>
+              <p className="text-sm lg:text-base text-slate-600 leading-relaxed">
+                Students can use the portal for{' '}
+                <Link to="/signup" className="font-semibold text-teal-700 hover:underline">registration</Link>,{' '}
+                <Link to="/daily-attendance" className="font-semibold text-teal-700 hover:underline">daily attendance</Link>,{' '}
+                <Link to="/student-attendance" className="font-semibold text-teal-700 hover:underline">attendance reports</Link>,{' '}
+                <Link to="/fee-application" className="font-semibold text-teal-700 hover:underline">fee applications</Link>{' '}
+                and{' '}
+                <Link to="/check-status" className="font-semibold text-teal-700 hover:underline">application status</Link>.
+                {' '}Contact the Trust for registration and verification guidance.
+              </p>
+            </article>
+
+            <article className="rounded-2xl bg-white border border-slate-200 p-6">
+              <h3 className="font-bold text-lg text-slate-900 mb-2">Where is PSS Trust located?</h3>
+              <p className="text-sm lg:text-base text-slate-600 leading-relaxed">
+                The PSS Trust office is at #2530/79, Watertank, Mathrusree Nagar, Miyapur, Hyderabad, Telangana 500049, India.
+              </p>
+              <p className="mt-3 text-sm lg:text-base text-slate-600 leading-relaxed">
+                Phone:{' '}
+                <a href="tel:+919346206332" className="font-semibold text-teal-700 hover:underline">+91 93462 06332</a>
+                <br />
+                Email:{' '}
+                <a href="mailto:info@psstrust.org" className="font-semibold text-teal-700 hover:underline">info@psstrust.org</a>
+              </p>
+              <Link to="/contact-us" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-teal-700 hover:underline">
+                Contact PSS Trust
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+            </article>
           </div>
         </div>
       </section>
