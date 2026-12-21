@@ -63,7 +63,7 @@ import FaceScanner, {
   type FaceScannerChallenge,
   type FaceScannerResult,
 } from './FaceScanner.tsx';
-import type { LivenessChallenge } from '../utils/faceLiveness.ts';
+import type { LivenessChallenge } from '../lib/faceLiveness.ts';
 import {
   faceDescriptorDistance,
   DEFAULT_FACE_MATCH_THRESHOLD,
@@ -72,7 +72,7 @@ import {
   selectEnrollmentDescriptor,
   toFaceDescriptor,
   type FaceDescriptor,
-} from '../utils/faceModels.ts';
+} from '../lib/faceModels.ts';
 
 export interface FaceRegistrationProps {
   studentId: string;

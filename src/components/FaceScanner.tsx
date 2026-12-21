@@ -23,7 +23,7 @@ import {
   createFaceLivenessSession,
   type LivenessChallenge,
   type LivenessProgress,
-} from '../utils/faceLiveness.ts';
+} from '../lib/faceLiveness.ts';
 import {
   captureVideoFrame,
   clearCapturedFrame,
@@ -35,7 +35,7 @@ import {
   subscribeFaceModelStatus,
   type CapturedFaceFrame,
   type FaceDescriptor,
-} from '../utils/faceModels.ts';
+} from '../lib/faceModels.ts';
 
 export type FaceScannerPurpose = 'enrollment' | 'attendance';
 
