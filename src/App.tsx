@@ -16,21 +16,16 @@ import {
 } from 'react-router-dom';
 import { 
   Phone, 
-  Mail, 
-  MapPin, 
   ChevronDown, 
   Menu, 
   X,
   ArrowRight,
   Facebook,
-  Instagram,
   Linkedin,
-  Youtube,
-  Twitter
+  Youtube
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
-import Signup from './components/Signup';
 import Home from './pages/Home';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -104,6 +99,7 @@ class ErrorBoundary extends React.Component<
   }
 }
 
+const Signup = lazyWithRetry(() => import('./components/Signup'));
 const FaceRegistration = lazyWithRetry(() => import('./components/FaceRegistration'));
 const Attendance = lazyWithRetry(() => import('./components/Attendance'));
 const AdminLogin = lazyWithRetry(() => import('./components/AdminLogin'));
@@ -128,23 +124,364 @@ const DataRetention = lazyWithRetry(() => import('./components/policies/DataRete
 const CookiePolicy = lazyWithRetry(() => import('./components/policies/CookiePolicy'));
 
 import { supabase } from './supabaseClient';
-import { User } from '@supabase/supabase-js';
+import type { User } from '@supabase/supabase-js';
 
 import { CHAIRMAN_EMAIL } from './config';
 
 const PSS_LOGO = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/a84f56a0-4104-45b1-8c19-e9d129a3f77f.jpg";
 const CHAIRMAN_PHOTO = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/09572fd3-89d2-44ec-a9ad-be7ef63729bf.jpg";
 
-function Layout() {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [activeSection, setActiveSection] = useState('home');
+// Keep metadata synchronized with index.html, vite.config.ts, sitemap.xml and vercel.json.
+// The deployed HTML already contains SEO tags. This component updates the same tags
+// after client-side navigation, including back/forward navigation.
+const SITE_URL = 'https://pss-trust.vercel.app';
+const SITE_NAME = 'PSS Trust';
+const SOCIAL_IMAGE = SITE_URL + '/images/PSS-Banner.png';
+
+type SeoPage = {
+  route: string;
+  title: string;
+  description: string;
+  label: string;
+  schemaType?: 'WebPage' | 'AboutPage' | 'ContactPage' | 'CollectionPage';
+  indexable: boolean;
+};
+
+const PAGES: SeoPage[] = [
+  {
+    route: '/',
+    title: "PSS Trust | Education & Student Welfare NGO in Hyderabad",
+    description: "PSS Trust (Potukuchi Somasundara Social Welfare & Charitable Trust) supports underprivileged students through education, mentoring and career guidance in Hyderabad.",
+    label: 'Home',
+    indexable: true,
+  },
+  {
+    route: '/about-us',
+    title: 'About PSS Trust | Student Welfare NGO in Hyderabad',
+    description: 'Learn about PSS Trust, its history since 2003, educational mission, founder, teams and support for underprivileged students in Telangana.',
+    label: 'About Us',
+    schemaType: 'AboutPage',
+    indexable: true,
+  },
+  {
+    route: '/our-impact',
+    title: 'Our Impact | Education & Student Support | PSS Trust',
+    description: 'Explore the educational impact of PSS Trust, student achievements, diploma and engineering pathways, and welfare support services.',
+    label: 'Our Impact',
+    indexable: true,
+  },
+  {
+    route: '/success-stories',
+    title: 'Student Success Stories | PSS Trust Hyderabad',
+    description: 'Read inspiring student success stories and discover how education, mentorship and career guidance help PSS Trust beneficiaries build their futures.',
+    label: 'Success Stories',
+    schemaType: 'CollectionPage',
+    indexable: true,
+  },
+  {
+    route: '/gallery',
+    title: 'Gallery | PSS Trust Education & Welfare Activities',
+    description: 'Explore photographs of PSS Trust educational programs, student achievements, community outreach and welfare activities in Hyderabad.',
+    label: 'Gallery',
+    schemaType: 'CollectionPage',
+    indexable: true,
+  },
+  {
+    route: '/contact-us',
+    title: 'Contact PSS Trust | Miyapur, Hyderabad, Telangana',
+    description: 'Find the PSS Trust office in Miyapur, Hyderabad, along with contact phone numbers, email addresses and directions for general enquiries.',
+    label: 'Contact Us',
+    schemaType: 'ContactPage',
+    indexable: true,
+  },
+  {
+    route: '/privacy-policy',
+    title: 'Privacy Policy | PSS Trust',
+    description: 'Learn how PSS Trust describes the collection, use, protection and handling of information associated with its student portal.',
+    label: 'Privacy Policy',
+    indexable: true,
+  },
+  {
+    route: '/terms-of-service',
+    title: 'Terms of Service | PSS Trust',
+    description: 'Read the terms of use and responsibilities for users of the PSS Trust website and student management portal.',
+    label: 'Terms of Service',
+    indexable: true,
+  },
+  {
+    route: '/cookie-policy',
+    title: 'Cookie Policy | PSS Trust',
+    description: 'Read the PSS Trust website cookie policy and information about browser storage and related preferences.',
+    label: 'Cookie Policy',
+    indexable: true,
+  },
+  {
+    route: '/data-retention',
+    title: 'Data Retention Policy | PSS Trust',
+    description: 'Read the data retention policy for the PSS Trust student portal and information about the retention of records.',
+    label: 'Data Retention',
+    indexable: true,
+  },
+
+  // Transactional and administrative screens must not be indexed.
+  // noindex is a search directive, NOT an authorization or security control.
+  ...[
+    ['/signup', 'Student Registration'],
+    ['/face-registration', 'Face Registration'],
+    ['/daily-attendance', 'Daily Attendance'],
+    ['/student-attendance', 'Student Attendance'],
+    ['/fee-application', 'Fee Application'],
+    ['/check-status', 'Application Status'],
+    ['/admin-login', 'Admin Login'],
+    ['/admin-otp', 'Admin Verification'],
+    ['/chairman-login', 'Chairman Login'],
+    ['/incharge-login', 'Incharge Login'],
+    ['/chairman-otp', 'Chairman Verification'],
+    ['/incharge-otp', 'Incharge Verification'],
+    ['/chairman-dashboard', 'Chairman Dashboard'],
+    ['/super-incharge-dashboard', 'Super Incharge Dashboard'],
+    ['/incharge-dashboard', 'Branch Incharge Dashboard'],
+    ['/change-password', 'Change Password'],
+  ].map(([route, label]): SeoPage => ({
+    route,
+    label,
+    title: label + ' | PSS Trust Student Portal',
+    description: 'PSS Trust student management portal.',
+    indexable: false,
+  })),
+];
+
+const HOME_SCHEMA = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "NGO",
+      "@id": "https://pss-trust.vercel.app/#organization",
+      "name": "PSS Trust",
+      "legalName": "Potukuchi Somasundara Social Welfare and Charitable Trust",
+      "alternateName": "Potukuchi Somasundara Social Welfare & Charitable Trust",
+      "url": "https://pss-trust.vercel.app/",
+      "description": "A non-profit organization supporting underprivileged students through education, academic assistance, mentoring and career guidance.",
+      "foundingDate": "2003-08-15",
+      "identifier": {
+        "@type": "PropertyValue",
+        "propertyID": "Trust registration number",
+        "value": "95/2003"
+      },
+      "logo": {
+        "@type": "ImageObject",
+        "url": "https://pss-trust.vercel.app/icon-512.png",
+        "width": 512,
+        "height": 512
+      },
+      "image": "https://pss-trust.vercel.app/images/PSS-Banner.png",
+      "address": {
+        "@type": "PostalAddress",
+        "streetAddress": "#2530/79, Watertank, Mathrusree Nagar, Miyapur",
+        "addressLocality": "Hyderabad",
+        "addressRegion": "Telangana",
+        "postalCode": "500049",
+        "addressCountry": "IN"
+      },
+      "email": "info@psstrust.org",
+      "telephone": "+91-9346206332",
+      "areaServed": {
+        "@type": "State",
+        "name": "Telangana"
+      },
+      "sameAs": [
+        "https://www.facebook.com/people/PssTrust/100080242307255/",
+        "https://in.linkedin.com/company/potukuchi-somasundara-social-welfare-and-charitable-trust",
+        "https://www.youtube.com/@psstrust"
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://pss-trust.vercel.app/#website",
+      "url": "https://pss-trust.vercel.app/",
+      "name": "PSS Trust",
+      "alternateName": "Potukuchi Somasundara Social Welfare and Charitable Trust",
+      "inLanguage": "en-IN",
+      "publisher": {
+        "@id": "https://pss-trust.vercel.app/#organization"
+      }
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://pss-trust.vercel.app/#webpage",
+      "url": "https://pss-trust.vercel.app/",
+      "name": "PSS Trust | Education & Student Welfare NGO in Hyderabad",
+      "description": "PSS Trust provides educational support, mentoring and career guidance for underprivileged students in Hyderabad, Telangana.",
+      "isPartOf": {
+        "@id": "https://pss-trust.vercel.app/#website"
+      },
+      "about": {
+        "@id": "https://pss-trust.vercel.app/#organization"
+      },
+      "inLanguage": "en-IN"
+    }
+  ]
+};
+
+const PAGE_BY_ROUTE = new Map(PAGES.map((page) => [page.route, page]));
+const PUBLIC_ROBOTS = 'index, follow, max-image-preview:large';
+const PRIVATE_ROBOTS = 'noindex, nofollow';
+
+function normalizeRoute(pathname: string): string {
+  return pathname.replace(/\/+$/, '').toLowerCase() || '/';
+}
+
+function setHeadMeta(attribute: 'name' | 'property', key: string, value: string) {
+  const matches = document.head.querySelectorAll<HTMLMetaElement>(
+    'meta[' + attribute + '="' + key + '"]',
+  );
+  const meta = matches[0] ?? document.createElement('meta');
+  meta.setAttribute(attribute, key);
+  meta.content = value;
+  if (!meta.isConnected) document.head.appendChild(meta);
+  Array.from(matches).slice(1).forEach((duplicate) => duplicate.remove());
+}
+
+function setCanonical(url: string | null) {
+  const links = document.head.querySelectorAll<HTMLLinkElement>('link[rel="canonical"]');
+  if (!url) {
+    links.forEach((link) => link.remove());
+    return;
+  }
+  const link = links[0] ?? document.createElement('link');
+  link.rel = 'canonical';
+  link.href = url;
+  if (!link.isConnected) document.head.appendChild(link);
+  Array.from(links).slice(1).forEach((duplicate) => duplicate.remove());
+}
+
+// Find the graph generated by our HTML template/build plugin without deleting
+// unrelated structured data that may be added by individual pages later.
+function isSiteSeoScript(script: HTMLScriptElement): boolean {
+  if (script.id === 'pss-route-seo') return true;
+  try {
+    const data = JSON.parse(script.textContent || '{}');
+    return Array.isArray(data['@graph']) && data['@graph'].some(
+      (node: { '@id'?: string }) =>
+        typeof node?.['@id'] === 'string' &&
+        node['@id'].startsWith(SITE_URL + '/') &&
+        node['@id'].endsWith('#webpage'),
+    );
+  } catch {
+    return false;
+  }
+}
+
+function setPageStructuredData(page: SeoPage | undefined, url: string) {
+  const scripts = Array.from(
+    document.head.querySelectorAll<HTMLScriptElement>('script[type="application/ld+json"]'),
+  ).filter(isSiteSeoScript);
+
+  if (!page?.indexable) {
+    scripts.forEach((script) => script.remove());
+    return;
+  }
+
+  const graph = page.route === '/'
+    ? HOME_SCHEMA
+    : {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': page.schemaType ?? 'WebPage',
+          '@id': url + '#webpage',
+          url,
+          name: page.title,
+          description: page.description,
+          inLanguage: 'en-IN',
+          isPartOf: { '@id': SITE_URL + '/#website' },
+          about: { '@id': SITE_URL + '/#organization' },
+          breadcrumb: { '@id': url + '#breadcrumb' },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          '@id': url + '#breadcrumb',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: SITE_NAME, item: SITE_URL + '/' },
+            { '@type': 'ListItem', position: 2, name: page.label, item: url },
+          ],
+        },
+      ],
+    };
+
+  const script = scripts[0] ?? document.createElement('script');
+  script.id = 'pss-route-seo';
+  script.type = 'application/ld+json';
+  script.textContent = JSON.stringify(graph);
+  if (!script.isConnected) document.head.appendChild(script);
+  scripts.slice(1).forEach((duplicate) => duplicate.remove());
+}
+
+function RouteSeo() {
+  const { pathname } = useLocation();
 
   useEffect(() => {
-    const path = location.pathname.substring(1) || 'home';
-    setActiveSection(path);
-  }, [location]);
+    const route = normalizeRoute(pathname);
+    const page = PAGE_BY_ROUTE.get(route);
+    const url = SITE_URL + route;
+    const title = page?.title ?? 'Page Not Found | PSS Trust';
+    const description = page?.description ?? 'The requested page is not available on the PSS Trust website.';
+    const indexable = page?.indexable === true;
+
+    document.title = title;
+    setHeadMeta('name', 'description', description);
+    setHeadMeta('name', 'robots', indexable ? PUBLIC_ROBOTS : PRIVATE_ROBOTS);
+    setCanonical(indexable ? url : null);
+
+    setHeadMeta('property', 'og:type', 'website');
+    setHeadMeta('property', 'og:site_name', SITE_NAME);
+    setHeadMeta('property', 'og:locale', 'en_IN');
+    setHeadMeta('property', 'og:url', url);
+    setHeadMeta('property', 'og:title', title);
+    setHeadMeta('property', 'og:description', description);
+    setHeadMeta('property', 'og:image', SOCIAL_IMAGE);
+    setHeadMeta('name', 'twitter:card', 'summary_large_image');
+    setHeadMeta('name', 'twitter:title', title);
+    setHeadMeta('name', 'twitter:description', route === '/'
+      ? "Education, mentoring and career guidance for underprivileged students, supported by PSS Trust in Hyderabad, Telangana."
+      : description);
+    setHeadMeta('name', 'twitter:image', SOCIAL_IMAGE);
+    setPageStructuredData(page, url);
+  }, [pathname]);
+
+  return null;
+}
+
+function NotFound() {
+  return (
+    <div className="px-6 py-20 text-center">
+      <h1 className="text-3xl font-bold text-slate-900 mb-4">Page not found</h1>
+      <p className="text-slate-600 mb-6">The page you requested could not be found.</p>
+      <Link to="/" className="inline-flex px-5 py-3 rounded-lg bg-teal-700 text-white font-semibold hover:bg-teal-800">
+        Return to PSS Trust Home
+      </Link>
+    </div>
+  );
+}
+
+function Layout() {
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const location = useLocation();
+  const route = normalizeRoute(location.pathname);
+  const activeSection = route.slice(1);
+
+  useEffect(() => {
+    setIsMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMenuOpen]);
 
   const navItems = [
     { id: '', label: 'Home', path: '/' },
@@ -166,25 +503,26 @@ function Layout() {
     },
   ];
 
-  const branches = [
-    "BHEL", "Bollaram", "MYP", "MKR", "ECIL"
-  ];
-
-  const isDashboard = location.pathname.includes('dashboard') || 
-                      location.pathname === '/change-password' || 
-                      location.pathname === '/admin-login' || 
-                      location.pathname === '/admin-otp';
+  const isDashboard = route.includes('dashboard') ||
+                      route === '/change-password' ||
+                      route === '/admin-login' ||
+                      route === '/admin-otp';
 
   return (
     <div className="min-h-screen flex flex-col bg-white font-sans text-slate-900 overflow-x-hidden">
+      {!isDashboard && (
+        <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[200] focus:bg-white focus:px-4 focus:py-3 focus:rounded-lg focus:text-slate-900">
+          Skip to main content
+        </a>
+      )}
       {/* Top Header Info Bar */}
       {!isDashboard && (
-        <div className="hidden lg:flex justify-between items-center px-8 py-3 bg-slate-50 border-b border-slate-200">
+        <header className="hidden lg:flex justify-between items-center px-8 py-3 bg-slate-50 border-b border-slate-200">
           <div className="flex items-center gap-6">
             <div className="flex items-center gap-3">
-              <img src={PSS_LOGO} alt="PSS Logo" className="w-12 h-12 rounded-full border border-slate-200" referrerPolicy="no-referrer" />
+              <img src={PSS_LOGO} alt="PSS Trust logo" className="w-12 h-12 rounded-full border border-slate-200" referrerPolicy="no-referrer" />
               <div>
-                <h1 className="text-lg font-bold text-slate-800 leading-tight">Potukuchi Somasundara</h1>
+                <p className="text-lg font-bold text-slate-800 leading-tight">Potukuchi Somasundara</p>
                 <p className="text-xs font-medium text-slate-500">Social Welfare & Charitable Trust</p>
               </div>
             </div>
@@ -192,7 +530,7 @@ function Layout() {
           
           <div className="flex items-center gap-8">
             <div className="flex items-center gap-3">
-              <img src={CHAIRMAN_PHOTO} alt="Chairman" className="w-10 h-10 rounded-full border border-slate-200" referrerPolicy="no-referrer" />
+              <img src={CHAIRMAN_PHOTO} alt="Dr. (H.C.) P. Srinivas, Chairman of PSS Trust" className="w-10 h-10 rounded-full border border-slate-200" referrerPolicy="no-referrer" />
               <div>
                 <p className="text-xs font-bold text-slate-800">Dr (H.C) P Srinivas</p>
                 <p className="text-[10px] text-slate-500 uppercase tracking-wider">CHAIRMAN</p>
@@ -200,19 +538,19 @@ function Layout() {
             </div>
             <div className="flex items-center gap-2 bg-slate-200/50 px-4 py-2 rounded-lg">
               <Phone className="w-4 h-4 text-slate-600" />
-              <span className="text-sm font-bold text-slate-700">9346206332</span>
+              <a href="tel:+919346206332" className="text-sm font-bold text-slate-700 hover:underline">9346206332</a>
             </div>
           </div>
-        </div>
+        </header>
       )}
 
       {/* Navigation Bar */}
       {!isDashboard && (
-        <nav className="sticky top-0 z-50 bg-slate-900 text-white px-4 lg:px-8 py-3 shadow-lg">
+        <nav aria-label="Main navigation" className="sticky top-0 z-50 bg-slate-900 text-white px-4 lg:px-8 py-3 shadow-lg">
           <div className="max-w-7xl mx-auto flex justify-between items-center">
             {/* Mobile Logo/Title */}
             <Link to="/" className="lg:hidden flex items-center gap-2">
-              <img src={PSS_LOGO} alt="PSS Logo" className="w-8 h-8 rounded-full" referrerPolicy="no-referrer" />
+              <img src={PSS_LOGO} alt="PSS Trust logo" className="w-8 h-8 rounded-full" referrerPolicy="no-referrer" />
               <span className="font-bold text-sm">PSS Trust</span>
             </Link>
 
@@ -222,6 +560,7 @@ function Layout() {
                 <div key={item.id || 'home-link'} className="relative group">
                   {item.hasDropdown ? (
                     <button
+                      type="button"
                       className={`text-sm font-medium transition-colors flex items-center gap-1 hover:text-emerald-400 py-4 ${activeSection === item.id ? 'text-emerald-400' : 'text-slate-300'}`}
                     >
                       {item.label}
@@ -230,6 +569,7 @@ function Layout() {
                   ) : (
                     <Link
                       to={item.path!}
+                      aria-current={activeSection === item.id ? 'page' : undefined}
                       className={`text-sm font-medium transition-colors flex items-center gap-1 hover:text-emerald-400 py-4 ${activeSection === item.id ? 'text-emerald-400' : 'text-slate-300'}`}
                     >
                       {item.label}
@@ -237,11 +577,12 @@ function Layout() {
                   )}
 
                   {item.hasDropdown && (
-                    <div className="absolute top-full left-0 w-56 bg-white rounded-xl shadow-2xl border border-slate-100 py-2 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all transform origin-top scale-95 group-hover:scale-100 z-[100]">
+                    <div className="absolute top-full left-0 w-56 bg-white rounded-xl shadow-2xl border border-slate-100 py-2 opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all transform origin-top scale-95 group-hover:scale-100 group-focus-within:scale-100 z-[100]">
                       {item.subItems?.map((sub, idx) => (
                         <Link 
                           key={idx}
                           to={sub.path}
+                          aria-current={route === sub.path ? 'page' : undefined}
                           className="w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center gap-3 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                         >
                           {sub.label}
@@ -266,7 +607,11 @@ function Layout() {
               >
                 Sign Up
               </Link>
-              <button 
+              <button
+                type="button"
+                aria-label={isMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                aria-expanded={isMenuOpen}
+                aria-controls="mobile-navigation"
                 className="lg:hidden p-1 text-slate-300 hover:text-white"
                 onClick={() => setIsMenuOpen(!isMenuOpen)}
               >
@@ -292,6 +637,9 @@ function Layout() {
             
             {/* Drawer */}
             <motion.div
+              id="mobile-navigation"
+              role="navigation"
+              aria-label="Mobile navigation"
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
@@ -300,10 +648,12 @@ function Layout() {
             >
               <div className="p-6 border-b border-slate-800 flex justify-between items-center">
                 <div className="flex items-center gap-2">
-                  <img src={PSS_LOGO} alt="PSS Logo" className="w-8 h-8 rounded-full" referrerPolicy="no-referrer" />
+                  <img src={PSS_LOGO} alt="PSS Trust logo" className="w-8 h-8 rounded-full" referrerPolicy="no-referrer" />
                   <span className="font-bold text-white">PSS Trust</span>
                 </div>
-                <button 
+                <button
+                  type="button"
+                  aria-label="Close navigation menu"
                   onClick={() => setIsMenuOpen(false)}
                   className="p-2 text-slate-400 hover:text-white transition-colors"
                 >
@@ -323,6 +673,7 @@ function Layout() {
                       ) : (
                         <Link
                           to={item.path!}
+                          aria-current={activeSection === item.id ? 'page' : undefined}
                           onClick={() => setIsMenuOpen(false)}
                           className={`text-left text-base font-medium py-3 px-4 rounded-xl transition-all flex items-center justify-between group w-full ${
                             activeSection === item.id 
@@ -341,6 +692,7 @@ function Layout() {
                             <Link 
                               key={idx} 
                               to={sub.path}
+                          aria-current={route === sub.path ? 'page' : undefined}
                               onClick={() => setIsMenuOpen(false)}
                               className="text-left py-2 text-sm flex items-center gap-3 text-slate-400 hover:text-white"
                             >
@@ -376,7 +728,7 @@ function Layout() {
       </AnimatePresence>
 
       {/* Main Content */}
-      <main className="flex-1">
+      <main id="main-content" className="flex-1">
         <Outlet />
       </main>
 
@@ -390,14 +742,16 @@ function Layout() {
               <div className="flex items-center gap-4">
                 <img 
                   src={PSS_LOGO} 
-                  alt="PSS Logo" 
+                  alt="PSS Trust logo"
+                  loading="lazy"
+                  decoding="async"
                   className="w-12 h-12 rounded-full shadow-md border-2 border-white" 
                   referrerPolicy="no-referrer" 
                 />
                 <div className="flex flex-col">
                   <span className="text-slate-900 font-extrabold text-xl tracking-tight leading-none mb-1">PSS Trust</span>
                   <span className="text-xs text-slate-500 font-medium">
-                    Build by{" "}
+                    Built by{" "}
                     <a 
                       href="https://whynotwe.vercel.app" 
                       target="_blank" 
@@ -483,9 +837,12 @@ function Layout() {
 
 function AppContent() {
   const [registeredStudentId, setRegisteredStudentId] = useState<string | null>(() => {
-    return sessionStorage.getItem('registeredStudentId');
+    try {
+      return sessionStorage.getItem('registeredStudentId');
+    } catch {
+      return null;
+    }
   });
-  const [students, setStudents] = useState<any[]>([]);
   const [user, setUser] = useState<User | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -493,86 +850,118 @@ function AppContent() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (registeredStudentId) {
-      sessionStorage.setItem('registeredStudentId', registeredStudentId);
-    } else {
-      sessionStorage.removeItem('registeredStudentId');
+    try {
+      if (registeredStudentId) {
+        sessionStorage.setItem('registeredStudentId', registeredStudentId);
+      } else {
+        sessionStorage.removeItem('registeredStudentId');
+      }
+    } catch {
+      // Storage can be disabled; keep the current in-memory registration state.
     }
   }, [registeredStudentId]);
 
-  useEffect(() => {
-    // Check active session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        fetchUserRole(session.user.email!);
-      } else {
-        setIsLoading(false);
-      }
-    });
+  const { pathname } = useLocation();
+  const route = normalizeRoute(pathname);
+  const requiresAdminState = route === '/admin-login' ||
+    route === '/chairman-dashboard' ||
+    route === '/super-incharge-dashboard' ||
+    route === '/incharge-dashboard' ||
+    route === '/change-password';
 
-    // Listen for auth changes
+  useEffect(() => {
+    let mounted = true;
+    let revision = 0;
+    let currentIdentity: string | undefined;
+    let receivedAuthEvent = false;
+    let pendingLookup: number | undefined;
+
+    function applySession(nextUser: User | null) {
+      if (!mounted) return;
+      const identity = nextUser ? nextUser.id + ':' + (nextUser.email ?? '') : '';
+      setUser(nextUser);
+
+      if (identity === currentIdentity) return;
+      currentIdentity = identity;
+      const requestRevision = ++revision;
+      if (pendingLookup !== undefined) window.clearTimeout(pendingLookup);
+
+      setUserRole(null);
+      if (!nextUser) {
+        setIsLoading(false);
+        return;
+      }
+
+      const email = nextUser.email;
+      if (email && email === chairmanEmail) {
+        setUserRole('chairman');
+        setIsLoading(false);
+        return;
+      }
+      if (!email) {
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
+      // Defer queries until the auth callback has completed. Ignore stale results
+      // if a user signs out or switches accounts during the role lookup.
+      pendingLookup = window.setTimeout(async () => {
+        try {
+          const { data, error } = await supabase
+            .from('incharges')
+            .select('role')
+            .eq('email', email)
+            .single();
+
+          if (error) throw error;
+          if (!mounted || requestRevision !== revision) return;
+
+          if (data?.role === 'branch_incharge' || data?.role === 'super_incharge') {
+            setUserRole(data.role);
+          } else {
+            setUserRole(null);
+          }
+        } catch (error) {
+          if (!mounted || requestRevision !== revision) return;
+          console.error('Error fetching user role:', error);
+          setUserRole(null);
+        } finally {
+          if (mounted && requestRevision === revision) setIsLoading(false);
+        }
+      }, 0);
+    }
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        fetchUserRole(session.user.email!);
-      } else {
-        setUserRole(null);
-        setIsLoading(false);
-      }
+      receivedAuthEvent = true;
+      applySession(session?.user ?? null);
     });
 
-    return () => subscription.unsubscribe();
-  }, []);
-
-  const fetchUserRole = async (email: string) => {
-    if (email === chairmanEmail) {
-      setUserRole('chairman');
-      setIsLoading(false);
-      return;
-    }
-
-    try {
-      const { data, error } = await supabase
-        .from('incharges')
-        .select('role')
-        .eq('email', email)
-        .single();
-
+    void supabase.auth.getSession().then(({ data: { session }, error }) => {
+      if (!mounted || receivedAuthEvent) return;
       if (error) throw error;
-      setUserRole(data?.role || 'branch_incharge');
-    } catch (error) {
-      console.error('Error fetching user role:', error);
-      setUserRole('branch_incharge');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+      applySession(session?.user ?? null);
+    }).catch((error) => {
+      if (!mounted || receivedAuthEvent) return;
+      console.error('Unable to restore the admin session:', error);
+      applySession(null);
+    });
 
-  useEffect(() => {
-    if (user) {
-      fetchStudents();
-    }
-  }, [user]);
+    return () => {
+      mounted = false;
+      revision += 1;
+      if (pendingLookup !== undefined) window.clearTimeout(pendingLookup);
+      subscription.unsubscribe();
+    };
+  }, [chairmanEmail]);
 
-  const fetchStudents = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('students')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setStudents(data || []);
-    } catch (error) {
-      console.error('Failed to fetch students:', error);
-    }
-  };
-
-  if (isLoading) {
+  // Search crawlers and anonymous visitors must not wait for admin authentication.
+  // Administrative routes still wait for the existing session and role to resolve.
+  if (isLoading && requiresAdminState) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-white">
-        <div className="w-12 h-12 border-4 border-slate-200 border-t-slate-900 rounded-full animate-spin" />
+      <div role="status" aria-live="polite" className="min-h-screen flex items-center justify-center bg-white">
+        <span className="sr-only">Checking administrator session</span>
+        <div aria-hidden="true" className="w-12 h-12 border-4 border-slate-200 border-t-slate-900 rounded-full animate-spin" />
       </div>
     );
   }
@@ -580,8 +969,9 @@ function AppContent() {
   return (
     <ErrorBoundary>
       <Suspense fallback={
-        <div className="min-h-screen flex items-center justify-center bg-slate-50">
-          <div className="w-10 h-10 border-4 border-slate-200 border-t-teal-700 rounded-full animate-spin" />
+        <div role="status" aria-live="polite" className="min-h-screen flex items-center justify-center bg-slate-50">
+          <span className="sr-only">Loading page</span>
+          <div aria-hidden="true" className="w-10 h-10 border-4 border-slate-200 border-t-teal-700 rounded-full animate-spin" />
         </div>
       }>
         <Routes>
@@ -630,7 +1020,7 @@ function AppContent() {
         <Route path="/check-status" element={<CheckStatus onBack={() => navigate('/')} />} />
         
         <Route path="/admin-login" element={
-          user ? (
+          user && userRole ? (
             <div className="p-20 text-center">
               <p className="mb-4 text-slate-600">You are already logged in.</p>
               <button 
@@ -644,8 +1034,22 @@ function AppContent() {
                 Go to Dashboard
               </button>
             </div>
+          ) : user ? (
+            <div className="p-12 text-center">
+              <h1 className="text-xl font-bold mb-3">Unable to verify administrator access</h1>
+              <p className="mb-4 text-slate-600">Please sign out and contact the trust administrator if your role could not be verified.</p>
+              <button
+                type="button"
+                onClick={async () => {
+                  await supabase.auth.signOut();
+                }}
+                className="px-6 py-2 bg-slate-900 text-white font-bold rounded-xl"
+              >
+                Sign Out
+              </button>
+            </div>
           ) : (
-            <AdminLogin 
+            <AdminLogin
               onBack={() => navigate('/')} 
             />
           )
@@ -662,7 +1066,7 @@ function AppContent() {
         <Route path="/chairman-dashboard" element={
           user && userRole === 'chairman' ? (
             <ChairmanDashboard 
-              students={students} 
+              students={[] /* ChairmanDashboard loads its own student list. */} 
               onLogout={async () => {
                 await supabase.auth.signOut();
                 navigate('/');
@@ -712,7 +1116,7 @@ function AppContent() {
         } />
         
         <Route path="/change-password" element={
-          user ? (
+          user && userRole ? (
             <ChangePassword 
               chairmanEmail={user?.email || chairmanEmail}
               userRole={userRole}
@@ -737,6 +1141,7 @@ function AppContent() {
             </div>
           )
         } />
+        <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
     </Suspense>
@@ -757,6 +1162,7 @@ function ScrollToTop() {
 export default function App() {
   return (
     <Router>
+      <RouteSeo />
       <ScrollToTop />
       <AppContent />
     </Router>
