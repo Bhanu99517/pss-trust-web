@@ -1,11 +1,17 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'motion/react';
-import { Quote, GraduationCap, Briefcase, Award, ChevronLeft, ChevronRight } from 'lucide-react';
-import LazyImage from '../components/LazyImage';
+import React, { useEffect, useRef } from 'react';
+import { ArrowRight, ChevronLeft, ChevronRight, GraduationCap } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+
+// Original student records are retained in their original numbered order.
+// Local source folder: public/PSS success stories/001.png ... 117.png.
+// The printed number on every source image matches the numbered story record.
+// Paths use %20 for spaces and must not contain /public/.
+// Actual image dimensions are included so the browser can reserve space.
 
 const stories = [
   {
     // 1
+    storyNumber: 1,
     name: "Akula Kalyani",
     education: "JNTUH Campus-ECE",
     fatherProfession: "Security guard",
@@ -16,10 +22,13 @@ const stories = [
     package: "20 LPA",
     siblings: "1 Elder brother physically handicapped",
     maritalStatus: "Married, Husband working as Software Engineer",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/c7b33b64-1168-4c6f-8d77-162c19d30813.png"
+    image: "/PSS%20success%20stories/001.png",
+    imageWidth: 502,
+    imageHeight: 682
   },
   {
     // 2
+    storyNumber: 2,
      name: "Ala Sravanthi",
     education: "B.Tech CBIT - ECE",
     fatherProfession: "Father is a  Tailor",
@@ -30,10 +39,13 @@ const stories = [
     package: " 20 LPA",
     siblings: " 1 Elder brother physically handicapped",
     maritalStatus: "Married, Husband working as Software Engineer",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/89b265d8-84a4-4bf9-ae69-7c148c262fb2.png"
+    image: "/PSS%20success%20stories/002.png",
+    imageWidth: 534,
+    imageHeight: 732
   },
   {
     // 3
+    storyNumber: 3,
     name: "Ganna Swathi",
     education: "B.Tech CVSR - CIVIL",
     fatherProfession: "Deceased father was a daily wage worker",
@@ -44,10 +56,13 @@ const stories = [
     package: " 10 LPA",
     siblings: " 1 Elder brother",
     maritalStatus: "Married, Husband working as Software Engineer",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/e9dd1103-e502-4deb-b19e-0e405d6acdd6.png"
+    image: "/PSS%20success%20stories/003.png",
+    imageWidth: 533,
+    imageHeight: 725
   },
   {
     // 4
+    storyNumber: 4,
     name: "M. Swapna",
     education: "B.Tech CBIT - ECE",
     fatherProfession: "Deceased Father was a Daily wages worker",
@@ -58,10 +73,13 @@ const stories = [
     package: "10 LPA",
     siblings: "1 Elder brother",
     maritalStatus: "Married, Husband working as Software Engineer",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/7bf8428e-8385-4f54-aedd-54499630b07a.png"
+    image: "/PSS%20success%20stories/004.png",
+    imageWidth: 527,
+    imageHeight: 729
   },
   {
     // 5
+    storyNumber: 5,
     name: "MUDHIGUNDA SANGEETHA",
     education: "9th, 10th, Diploma & B.Tech",
     fatherProfession: "Daily Wage Worker",
@@ -72,10 +90,13 @@ const stories = [
     package: "13 LPA",
     siblings: "1 Elder Brother & Younger Sister",
     maritalStatus: "Married",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/e65fc31a-8067-4406-ab33-accccdea9c01.png"
+    image: "/PSS%20success%20stories/005.png",
+    imageWidth: 526,
+    imageHeight: 721
   },
   {
     // 6
+    storyNumber: 6,
     name: "Sharanamma",
     education: "B.Tech DRK - ECE",
     fatherProfession: "Father' is a Daily wage worker",
@@ -86,10 +107,13 @@ const stories = [
     package: " 6 LPA",
     siblings: "  1 Younger brother",
     maritalStatus: " Married, Husband working in private company",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/ea6f3222-9bb9-49c5-acd6-45b9271fe78a.png"
+    image: "/PSS%20success%20stories/006.png",
+    imageWidth: 522,
+    imageHeight: 719
   },
   {
     // 7
+    storyNumber: 7,
     name: "PUJARI NAGALAXMI",
     education: "Engineering at VNR VJIET (ECE) JNTU",
     fatherProfession: "Daily Wage Worker",
@@ -100,10 +124,13 @@ const stories = [
     package: " 12 LPA",
     siblings: " 2 Younger Sisters",
     maritalStatus: " Married",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/b7cbb634-04a6-41a4-906e-2f6a27be8059.png"
+    image: "/PSS%20success%20stories/007.png",
+    imageWidth: 528,
+    imageHeight: 726
   },
   {
     // 8
+    storyNumber: 8,
     name: "DOLA KUMARI",
     education: "Engineering at GRIET (CIVIL) JNTU",
     fatherProfession: "Father' is a Daily wage worker",
@@ -114,10 +141,13 @@ const stories = [
     package: "6.2 LPA",
     siblings: "  1 Younger brother",
     maritalStatus: " Married",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/1f3791a5-2f4c-4dc4-9caa-7e35471a0302.png"
+    image: "/PSS%20success%20stories/008.png",
+    imageWidth: 527,
+    imageHeight: 717
   },
   {
     // 9
+    storyNumber: 9,
     name: "P Chamanthi ",
     education: " IIIT Basara-ECE",
     fatherProfession: "Father is a Daily wages worker",
@@ -128,10 +158,13 @@ const stories = [
     package: "26 LPA",
     siblings: " 1 Younger sister and 1 Elder sister",
     maritalStatus: " Single",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/0b878449-b493-4557-b8a9-f0acf474c398.png"
+    image: "/PSS%20success%20stories/009.png",
+    imageWidth: 529,
+    imageHeight: 725
   },
   {
     // 10
+    storyNumber: 10,
     name: "AKULA MOUNIKA",
     education: "CSE",
     fatherProfession: "Auto Driver",
@@ -142,10 +175,13 @@ const stories = [
     package: "26 LPA",
     siblings: "1 Younger Sister",
     maritalStatus: " Married",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/1c15ca4a-ebda-467d-87fb-5169a370992a.png"
+    image: "/PSS%20success%20stories/010.png",
+    imageWidth: 530,
+    imageHeight: 727
   },
   {
     // 11
+    storyNumber: 11,
     name: "MD BHASHEERA",
     education: "Engineering at SNIST (ECE) JNTU",
     fatherProfession: "Father' is a Daily wage worker",
@@ -156,10 +192,13 @@ const stories = [
     package: " 12 LPA",
     siblings: "1 Younger Brother & 1 Elder Sisterr",
     maritalStatus: "Single",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/3f61487b-442d-4378-af54-2824a179c576.png"
+    image: "/PSS%20success%20stories/011.png",
+    imageWidth: 536,
+    imageHeight: 734
   },
   {
     // 12
+    storyNumber: 12,
     name: "ALETI CHANDRASHEKAR",
     education: "Engineering at CMR (ECE) JNTU",
     fatherProfession: "Auto Driver",
@@ -170,10 +209,13 @@ const stories = [
     package: "45 LPA",
     siblings: "1 Elder Sister & 1 Younger Brother",
     maritalStatus: " Married",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/5745b555-4acc-4e30-b017-56b03007f1b4.png"
+    image: "/PSS%20success%20stories/012.png",
+    imageWidth: 526,
+    imageHeight: 719
   },
   {
     // 13
+    storyNumber: 13,
     name: "KONDAPALLY SWATHI",
     education: "Engineering at CMR (ECE)JNTU",
     fatherProfession: "Father' is a Daily wage worker",
@@ -184,10 +226,13 @@ const stories = [
     package: " 6.5 LPA",
     siblings: " 1 Younger Brother & 1 Younger Sister",
     maritalStatus: " Married",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/92b79fcd-db9e-402f-8647-806c8cb8d7f5.png"
+    image: "/PSS%20success%20stories/013.png",
+    imageWidth: 523,
+    imageHeight: 720
   },
   {
     // 14
+    storyNumber: 14,
     name: "CHINMAMITI VANI",
     education: "Bellevue College of Nursing",
     fatherProfession: "Father' is a Daily wage worker",
@@ -198,10 +243,13 @@ const stories = [
     package: "4.2 LPA",
     siblings: "1 Elder Sister",
     maritalStatus: " Married",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/d7438eea-8c92-4b85-8167-f55df708f61d.png"
+    image: "/PSS%20success%20stories/014.png",
+    imageWidth: 522,
+    imageHeight: 727
   },
   {
     // 15
+    storyNumber: 15,
      name: "DOLA PALGUNA",
     education: "Engineering at DRK (ECE) JNTU",
     fatherProfession: "Father' is a Daily wage worker",
@@ -212,10 +260,13 @@ const stories = [
     package: " 7.6LPA",
     siblings: "1 Elder Sister",
     maritalStatus: " Married",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/2a60fb70-a47e-4828-9237-6e6e13177fd6.png"
+    image: "/PSS%20success%20stories/015.png",
+    imageWidth: 528,
+    imageHeight: 724
   },
   {
     // 16
+    storyNumber: 16,
     name: "SURYAVAMSHI VIJAYASHANTI",
     education: "Engineering at DRK (ECE) JNTU",
     fatherProfession: "Father' is a Daily wage worker",
@@ -226,10 +277,13 @@ const stories = [
     package: " 12 LPA LPA",
     siblings: "1 Elder Sister",
     maritalStatus: " Married",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/c5c2a18d-3792-4d39-9374-1a7a5ed9ac33.png"
+    image: "/PSS%20success%20stories/016.png",
+    imageWidth: 527,
+    imageHeight: 724
   },
   {
     // 17
+    storyNumber: 17,
     name: "KUMMARI BHARATHI",
     education: "Engineering at BVRIT (ECE) JNTU",
     fatherProfession: "Father' is a Daily wage worker",
@@ -240,10 +294,13 @@ const stories = [
     package: " 11 LPA",
     siblings: "1 Younger Brother & Sister",
     maritalStatus: " Single",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/30f6e363-78de-46fe-aaf6-a842fa1d2639.png"
+    image: "/PSS%20success%20stories/017.png",
+    imageWidth: 532,
+    imageHeight: 731
   },
   {
     // 18
+    storyNumber: 18,
     name: "REGATI DHANALAXMI",
     education: "EEngineering at GRIET (ECE) JNTU",
     fatherProfession: "Father' is a Daily wage worker",
@@ -254,10 +311,13 @@ const stories = [
     package: "14 LPA",
     siblings: "1 Elder Sister",
     maritalStatus: " Married",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/08b7ea7e-ef51-4042-b434-7af53754c2c6.png"
+    image: "/PSS%20success%20stories/018.png",
+    imageWidth: 525,
+    imageHeight: 723
   },
   {
     // 19
+    storyNumber: 19,
     name: "BRAMHAROUTU RAVIKIRAN",
     education: "Engineering at Vasavi (CSE) OU",
     fatherProfession: "Father' is a Daily wage worker",
@@ -268,10 +328,13 @@ const stories = [
     package: " 18 LPA",
     siblings: "1 Elder Brother & 1 Younger Sister",
     maritalStatus: " Married",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/ed3bf5d5-f534-4ff2-a577-baaac9ad6ab9.png"
+    image: "/PSS%20success%20stories/019.png",
+    imageWidth: 527,
+    imageHeight: 725
   },
   {
     // 20
+    storyNumber: 20,
     name: "DASARI HARINDER",
     education: "Engineering at GRIET (CSE) JNTU",
     fatherProfession: "Mason (Deceased)",
@@ -282,10 +345,13 @@ const stories = [
     package: "18 LPA",
     siblings: "2 Elder brothers, 1 Younger brother & sister",
     maritalStatus: " Single",
-    image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/46e07af8-6af1-4b6d-9ce5-aa1c85e077da.png"
+    image: "/PSS%20success%20stories/020.png",
+    imageWidth: 527,
+    imageHeight: 727
   },
   {
     // 21
+    storyNumber: 21,
    name: "NEELAM VEERASWAMY",
    education: "CSE",
    fatherProfession: "Daily Wage Worker",
@@ -296,10 +362,13 @@ const stories = [
    package: "7 LPA",
    siblings: "1 Elder Brother & 3 Elder Sisters",
    maritalStatus: "Single",
-   image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/c3912864-3531-46fd-b039-b81ad06d5785.png"
+   image: "/PSS%20success%20stories/021.png",
+    imageWidth: 530,
+    imageHeight: 722
   },
   {
     // 22
+    storyNumber: 22,
    name: "MAKKA RAJANI",
   education: "ECE",
   fatherProfession: "Driver",
@@ -310,10 +379,13 @@ const stories = [
   package: "14 LPA",
   siblings: "1 Elder Sister & 1 Elder Brother",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/f694d2c9-9756-45f8-a311-40b56dbc76e7.png"
+  image: "/PSS%20success%20stories/022.png",
+    imageWidth: 529,
+    imageHeight: 728
   },
   {
     // 23
+    storyNumber: 23,
     name: "BANALA SHAILAJA",
   education: "CIVIL",
   fatherProfession: "Daily Wage Worker",
@@ -324,10 +396,13 @@ const stories = [
   package: "7 LPA",
   siblings: "1 Elder Sister & 2 Elder Brothers",
   maritalStatus: "Married",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/9a631393-b0e0-4a71-8fdd-f1ac6cb84adb.png"
+  image: "/PSS%20success%20stories/023.png",
+    imageWidth: 526,
+    imageHeight: 717
   },
   {
     // 24
+    storyNumber: 24,
      name: "ADHIMULAM GOUTHAM",
   education: "CSE",
   fatherProfession: "Tailor",
@@ -338,10 +413,13 @@ const stories = [
   package: "8 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Married",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/26624290-1182-4adf-8d21-9b9a005575fe.png"
+  image: "/PSS%20success%20stories/024.png",
+    imageWidth: 523,
+    imageHeight: 726
   },
   {
     // 25
+    storyNumber: 25,
     name: "GADDE RAVICHANDRA",
   education: "ECE",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -352,10 +430,13 @@ const stories = [
   package: "18 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/a17c529d-efc8-4115-9b08-a030538c68d3.png"
+  image: "/PSS%20success%20stories/025.png",
+    imageWidth: 532,
+    imageHeight: 727
   },
   {
     // 26
+    storyNumber: 26,
    name: "BUDDALA KIRAN KUMAR",
   education: "CSE",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -366,10 +447,13 @@ const stories = [
   package: "15 LPA",
   siblings: "2 Elder Brothers & Elder Sister",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/a84a44b8-bd44-4635-9e2d-e2af1fa3a876.png"
+  image: "/PSS%20success%20stories/026.png",
+    imageWidth: 529,
+    imageHeight: 726
   },
   {
     // 27
+    storyNumber: 27,
     name: "AVUTI ANNAPURNA",
   education: "CSE",
   fatherProfession: "Painter",
@@ -380,10 +464,13 @@ const stories = [
   package: "11.5 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/6847b481-eeba-443a-aff0-3b17ab101d39.png"
+  image: "/PSS%20success%20stories/027.png",
+    imageWidth: 531,
+    imageHeight: 724
   },
   {
     // 28
+    storyNumber: 28,
     name: "ADHIMULAM RAMYA",
   education: "ECE",
   fatherProfession: "Tailor",
@@ -394,10 +481,13 @@ const stories = [
   package: "12 LPA",
   siblings: "1 Elder Brother",
   maritalStatus: "Married",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/f87913b3-50c1-4b9e-965c-c1da58211ed5.png"
+  image: "/PSS%20success%20stories/028.png",
+    imageWidth: 528,
+    imageHeight: 726
   },
   {
     // 29
+    storyNumber: 29,
    name: "RAMA KRISHNA",
   education: "MECH",
   fatherProfession: "Daily Wage Worker",
@@ -408,10 +498,13 @@ const stories = [
   package: "8 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/5c46b257-f210-4d91-87f7-3a5528decaf7.png"
+  image: "/PSS%20success%20stories/029.png",
+    imageWidth: 531,
+    imageHeight: 720
   },
   {
     // 30
+    storyNumber: 30,
     name: "AKULA MEGHANA",
   education: "ECE",
   fatherProfession: "Driver",
@@ -422,10 +515,13 @@ const stories = [
   package: "12 LPA",
   siblings: "1 Elder Sister",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/c3bc4be0-843f-4b0a-aa99-dcc5cfc86be8.png"
+  image: "/PSS%20success%20stories/030.png",
+    imageWidth: 528,
+    imageHeight: 732
   },
   {
     // 31
+    storyNumber: 31,
     name: "PITHANI NAGARAJU",
   education: "ECE",
   fatherProfession: "Daily Wage Worker",
@@ -436,10 +532,13 @@ const stories = [
   package: "9 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/75aaba8c-5fd0-4fc8-9387-af03a4d8d86f.png"
+  image: "/PSS%20success%20stories/031.png",
+    imageWidth: 527,
+    imageHeight: 721
   },
   {
     // 32
+    storyNumber: 32,
     name: "V CHANDRASHAKER",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -450,10 +549,13 @@ const stories = [
   package: "5 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/fc121bb8-93b5-4b2a-b0e9-33c1d6cc2f69.png"
+  image: "/PSS%20success%20stories/032.png",
+    imageWidth: 532,
+    imageHeight: 728
   },
   {
     // 33
+    storyNumber: 33,
     name: "GADI CHANDRASHEKAR",
   education: "ECE",
   fatherProfession: "Daily Wage Worker",
@@ -464,10 +566,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/fd8dfa60-211f-4a06-bcb6-4244498fffd4.png"
+  image: "/PSS%20success%20stories/033.png",
+    imageWidth: 534,
+    imageHeight: 723
   },
   {
     // 34
+    storyNumber: 34,
   name: "SANABOYINA SWATHI",
   education: "CCP",
   fatherProfession: "Daily Wage Worker",
@@ -478,11 +583,14 @@ const stories = [
   package: "4 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Married",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/01a63647-1914-472d-bb9b-71c1d1828802.png"
+  image: "/PSS%20success%20stories/034.png",
+    imageWidth: 536,
+    imageHeight: 727
 
   },
   {
     // 35
+    storyNumber: 35,
     name: "MOHAMMED MEHRAJ",
   education: "CSE",
   fatherProfession: "Helper In The Pharmaceutical Company",
@@ -493,10 +601,13 @@ const stories = [
   package: "9 LPA",
   siblings: "1 Elder Brother & 1 Younger Brother",
   maritalStatus: "Married",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/64556e86-3647-44ab-86b6-368d955a61b7.png"
+  image: "/PSS%20success%20stories/035.png",
+    imageWidth: 541,
+    imageHeight: 729
   },
   {
     // 36
+    storyNumber: 36,
    name: "LOPENTI SHIVA",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -507,10 +618,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/8c008f7c-bef3-4f16-9791-6b0d127a843c.png"
+  image: "/PSS%20success%20stories/036.png",
+    imageWidth: 530,
+    imageHeight: 724
   },
   {
     // 37
+    storyNumber: 37,
    name: "SUNNAPU RAMESH",
   education: "MECH",
   fatherProfession: "Daily Wage Worker",
@@ -521,10 +635,13 @@ const stories = [
   package: "6.2 LPA",
   siblings: "1 Elder Brother",
   maritalStatus: "Married",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/fae7d63f-e25b-406d-acfc-2ad98201cd05.png"
+  image: "/PSS%20success%20stories/037.png",
+    imageWidth: 538,
+    imageHeight: 723
   },
   {
     // 38
+    storyNumber: 38,
     name: "KUMMARI SRINIVAS",
   education: "IT",
   fatherProfession: "Fruit Vendor (Deceased)",
@@ -535,10 +652,13 @@ const stories = [
   package: "12 LPA",
   siblings: "1 Elder Brother & 2 Elder Sisters",
   maritalStatus: "Married",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/263bb3c7-1882-49c7-937e-0f5d6fbafe53.png"
+  image: "/PSS%20success%20stories/038.png",
+    imageWidth: 539,
+    imageHeight: 731
   },
   {
     // 39
+    storyNumber: 39,
    name: "CHIRRA UMAMAHESWARI",
   education: "ECE",
   fatherProfession: "Centring Worker",
@@ -549,10 +669,13 @@ const stories = [
   package: "5 LPA",
   siblings: "2 Younger Brothers",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/f5ed6369-bbe3-4e96-b115-6cb1b1a72605.png"
+  image: "/PSS%20success%20stories/039.png",
+    imageWidth: 537,
+    imageHeight: 739
   },
   {
     // 40
+    storyNumber: 40,
     name: "BUDDANA NEELIMA SAI",
   education: "IT",
   fatherProfession: "Worker In BHEL",
@@ -563,10 +686,13 @@ const stories = [
   package: "4 LPA",
   siblings: "2 Elder Sisters",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/9d3e0c78-4927-422b-bf64-c8a4e1f01037.png"
+  image: "/PSS%20success%20stories/040.png",
+    imageWidth: 538,
+    imageHeight: 727
   },
   {
     // 41
+    storyNumber: 41,
   name: "MALKAPURAM SONI",
   education: "IT",
   fatherProfession: "Sales Man",
@@ -577,10 +703,13 @@ const stories = [
   package: "9 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/4b62180f-bc2c-4a8d-9252-18fad900899f.png"
+  image: "/PSS%20success%20stories/041.png",
+    imageWidth: 539,
+    imageHeight: 712
   },
   {
     // 42
+    storyNumber: 42,
   name: "BHUKYA JYOTHI",
   education: "IT",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -591,10 +720,13 @@ const stories = [
   package: "8 LPA",
   siblings: "1 Younger Brother & Sister",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/50216fe7-cf63-496d-b451-1c00f014ad85.png"
+  image: "/PSS%20success%20stories/042.png",
+    imageWidth: 538,
+    imageHeight: 707
   },
   {
     // 43
+    storyNumber: 43,
   name: "SNS MALLESHWARI",
   education: "ECE",
   fatherProfession: "Ward Boy In Hospital",
@@ -605,10 +737,13 @@ const stories = [
   package: "8.2 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/8b6e53cf-b682-4470-a3ae-5d0cfd8f01dd.png"
+  image: "/PSS%20success%20stories/043.png",
+    imageWidth: 535,
+    imageHeight: 721
   },
   {
     // 44
+    storyNumber: 44,
   name: "MANGALI SWAPNA",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -619,10 +754,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Married, Husband Working As Software Engg",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/29722fc5-db3b-42ab-a647-04ffbf204b24.png"
+  image: "/PSS%20success%20stories/044.png",
+    imageWidth: 537,
+    imageHeight: 725
   },
   {
     // 45
+    storyNumber: 45,
   name: "MALLEPU BHARGAVI",
   education: "ECE",
   fatherProfession: "Worker In BHEL (Deceased)",
@@ -633,10 +771,13 @@ const stories = [
   package: "3 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/41253bf1-f4f0-454e-b386-a7c2dacb1832.png"
+  image: "/PSS%20success%20stories/045.png",
+    imageWidth: 533,
+    imageHeight: 717
   },
   {
     // 46
+    storyNumber: 46,
   name: "BAIRI NIKITHA",
   education: "CSE",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -647,10 +788,13 @@ const stories = [
   package: "4 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/7d3322f9-60dc-4d07-998c-afce73bf9255.png"
+  image: "/PSS%20success%20stories/046.png",
+    imageWidth: 539,
+    imageHeight: 725
   },
   {
     // 47
+    storyNumber: 47,
   name: "MENTE VASANTHA",
   education: "CSE",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -661,10 +805,13 @@ const stories = [
   package: "3.5 LPA",
   siblings: "2 Younger Brothers",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/24cc3572-bd78-4427-b9c0-d5c2f8d8389e.png"
+  image: "/PSS%20success%20stories/047.png",
+    imageWidth: 539,
+    imageHeight: 725
   },
   {
     // 48
+    storyNumber: 48,
    name: "PAPAKANTI MOUNIKA",
   education: "MECH",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -675,12 +822,15 @@ const stories = [
   package: "3.8 LPA",
   siblings: "2 Younger Brothers",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/d1a23e82-d774-4fb1-b8fb-4a9e8b841a3e.png"
+  image: "/PSS%20success%20stories/048.png",
+    imageWidth: 535,
+    imageHeight: 727
   
     
   },
   {
     // 49
+    storyNumber: 49,
   name: "S BHARATH KUMAR",
   education: "ECE",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -691,10 +841,13 @@ const stories = [
   package: "3.8 LPA",
   siblings: "2 Elder Sisters",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/7a9c5071-0b2b-482f-897b-cb24920f7419.png"
+  image: "/PSS%20success%20stories/049.png",
+    imageWidth: 543,
+    imageHeight: 716
   },
   {
     // 50
+    storyNumber: 50,
   name: "KOLLA SAI KUMAR",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -705,10 +858,13 @@ const stories = [
   package: "8 LPA",
   siblings: "1 Elder Brother",
   maritalStatus: "Single",
-  image: "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/62ba782a-3770-41cb-b0b4-e77bb06baa87/b98b7875-81c9-4c7c-8027-bded01c98269.png"
+  image: "/PSS%20success%20stories/050.png",
+    imageWidth: 533,
+    imageHeight: 727
   },
   {
     // 51
+    storyNumber: 51,
   name: "NALLANA HARISH",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
@@ -719,10 +875,13 @@ const stories = [
   package: "4.5 LPA",
   siblings: "2 Elder Brothers",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/051.png",
+    imageWidth: 525,
+    imageHeight: 718
   },
   {
     // 52
+    storyNumber: 52,
   name: "BOMMASANI KURMAIAH",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
@@ -733,10 +892,13 @@ const stories = [
   package: "10 LPA",
   siblings: "1 Younger Brother & Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/052.png",
+    imageWidth: 525,
+    imageHeight: 722
   },
   {
     // 53
+    storyNumber: 53,
   name: "M SHIVA SHANKAR",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -747,10 +909,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/053.png",
+    imageWidth: 532,
+    imageHeight: 723
   },
   {
     // 54
+    storyNumber: 54,
   name: "SK NOUSHEEN",
   education: "CSE",
   fatherProfession: "Tailor",
@@ -761,10 +926,13 @@ const stories = [
   package: "4 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/054.png",
+    imageWidth: 527,
+    imageHeight: 722
   },
   {
     // 55
+    storyNumber: 55,
     name: "GUNDEBOINA GEETHA",
   education: "CSE",
   fatherProfession: "Tailor",
@@ -775,10 +943,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/055.png",
+    imageWidth: 527,
+    imageHeight: 720
   },
   {
     // 56
+    storyNumber: 56,
    name: "GARIGE AMULYA",
   education: "CSE",
   fatherProfession: "Tailor",
@@ -789,10 +960,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/056.png",
+    imageWidth: 530,
+    imageHeight: 718
   },
   {
     // 57
+    storyNumber: 57,
  name: "DEVARABADRA GAYITRI",
   education: "CSE",
   fatherProfession: "Tailor",
@@ -803,10 +977,13 @@ const stories = [
   package: "7 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/057.png",
+    imageWidth: 523,
+    imageHeight: 720
   },
   {
     // 58
+    storyNumber: 58,
   name: "SK RAFATHUNNISA",
   education: "B PHARM",
   fatherProfession: "Daily Wage Worker",
@@ -817,10 +994,13 @@ const stories = [
   package: "8 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/058.png",
+    imageWidth: 527,
+    imageHeight: 720
   },
   {
     // 59
+    storyNumber: 59,
   name: "PICHETI SAI",
   education: "CSE",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -831,10 +1011,13 @@ const stories = [
   package: "7 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/059.png",
+    imageWidth: 516,
+    imageHeight: 713
   },
   {
     // 60
+    storyNumber: 60,
    name: "PAVANKUMAR",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -845,10 +1028,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Elder Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/060.png",
+    imageWidth: 521,
+    imageHeight: 722
   },
   {
     // 61
+    storyNumber: 61,
   name: "YERRA PAVAN KALYAN",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
@@ -859,10 +1045,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Elder Brother & 1 Elder Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/061.png",
+    imageWidth: 521,
+    imageHeight: 713
   },
   {
     // 62
+    storyNumber: 62,
   name: "LANKA SOWMYA",
   education: "CSE",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -873,10 +1062,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Married",
-  image: ""
+  image: "/PSS%20success%20stories/062.png",
+    imageWidth: 527,
+    imageHeight: 720
   },
   {
     // 63
+    storyNumber: 63,
   name: "KONGARA NAGAMANI",
   education: "IT",
   fatherProfession: "Watchmen",
@@ -887,10 +1079,13 @@ const stories = [
   package: "3 LPA",
   siblings: "2 Elder Brothers",
   maritalStatus: "Married",
-  image: ""
+  image: "/PSS%20success%20stories/063.png",
+    imageWidth: 527,
+    imageHeight: 717
   },
   {
     // 64
+    storyNumber: 64,
   name: "POLICE PATEL SWAROOPA",
   education: "ECE",
   fatherProfession: "Daily Wage Worker",
@@ -901,10 +1096,13 @@ const stories = [
   package: "3.6 LPA",
   siblings: "2 Younger Sisters",
   maritalStatus: "Married",
-  image: ""
+  image: "/PSS%20success%20stories/064.png",
+    imageWidth: 526,
+    imageHeight: 723
   },
   {
     // 65
+    storyNumber: 65,
   name: "UTA SURYAKALA",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
@@ -915,10 +1113,13 @@ const stories = [
   package: "3.8 LPA",
   siblings: "1 Elder Brother & 1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/065.png",
+    imageWidth: 527,
+    imageHeight: 718
   },
   {
     // 66
+    storyNumber: 66,
   name: "MEDISHETTY BABY",
   education: "IT",
   fatherProfession: "Security Guard",
@@ -929,10 +1130,13 @@ const stories = [
   package: "4 LPA",
   siblings: "2 Elder Sisters",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/066.png",
+    imageWidth: 527,
+    imageHeight: 726
   },
   {
     // 67
+    storyNumber: 67,
     name: "SNS PRIYANKA",
   education: "CIVIL",
   fatherProfession: "Ward Boy In Hospital",
@@ -943,10 +1147,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Elder Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/067.png",
+    imageWidth: 526,
+    imageHeight: 720
   },
   {
     // 68
+    storyNumber: 68,
   name: "BURIDI NALANDESHWARI",
   education: "ECE",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -957,10 +1164,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Elder Sister & 1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/068.png",
+    imageWidth: 528,
+    imageHeight: 726
   },
   {
     // 69
+    storyNumber: 69,
    name: "DEVARABADRA UMADEVI",
   education: "ECE",
   fatherProfession: "Tailor",
@@ -971,11 +1181,14 @@ const stories = [
   package: "4.2 LPA",
   siblings: "1 Elder Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/069.png",
+    imageWidth: 530,
+    imageHeight: 722
   
   },
   {
     // 70
+    storyNumber: 70,
   name: "YADAVELLI MOUNIKADEVI",
   education: "EEE",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -986,10 +1199,13 @@ const stories = [
   package: "3.5 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/070.png",
+    imageWidth: 527,
+    imageHeight: 722
   },
   {
     // 71
+    storyNumber: 71,
   name: "JALLIPOTLA MAHESH",
   education: "CSE",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -1000,10 +1216,13 @@ const stories = [
   package: "4 LPA",
   siblings: "1 Elder Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/071.png",
+    imageWidth: 412,
+    imageHeight: 572
   },
   {
     // 72
+    storyNumber: 72,
   name: "M VIJAYA LAKSHMI",
   education: "ECE",
   fatherProfession: "Daily Wages Worker",
@@ -1014,10 +1233,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/072.png",
+    imageWidth: 425,
+    imageHeight: 582
   },
   {
     // 73
+    storyNumber: 73,
   name: "DARSHI POORNA",
   education: "ECE",
   fatherProfession: "Daily Wage Worker",
@@ -1028,10 +1250,13 @@ const stories = [
   package: "5 LPA",
   siblings: "1 Elder Sister & 1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/073.png",
+    imageWidth: 425,
+    imageHeight: 577
   },
   {
     // 74
+    storyNumber: 74,
   name: "KARTHALA SURESH",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -1042,10 +1267,13 @@ const stories = [
   package: "4 LPA",
   siblings: "1 Elder Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/074.png",
+    imageWidth: 428,
+    imageHeight: 577
   },
   {
     // 75
+    storyNumber: 75,
     name: "KOTA PAVAN",
   education: "ECE",
   fatherProfession: "Daily Wage Worker",
@@ -1056,10 +1284,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/075.png",
+    imageWidth: 425,
+    imageHeight: 576
   },
   {
     // 76
+    storyNumber: 76,
   name: "DASARI SATYAVATHI",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -1070,10 +1301,13 @@ const stories = [
   package: "4.5 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Married, Husband Working As Supervisor In Textile Industry",
-  image: ""
+  image: "/PSS%20success%20stories/076.png",
+    imageWidth: 428,
+    imageHeight: 581
   },
   {
     // 77
+    storyNumber: 77,
     name: "SYED HASEENA",
   education: "CSE",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -1084,10 +1318,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Elder Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/077.png",
+    imageWidth: 422,
+    imageHeight: 576
   },
   {
     // 78
+    storyNumber: 78,
   name: "GANDHAMALA REVATHI",
   education: "ECE",
   fatherProfession: "Daily Wage Worker",
@@ -1098,10 +1335,13 @@ const stories = [
   package: "8 LPA",
   siblings: "2 Elder Sisters & 1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/078.png",
+    imageWidth: 421,
+    imageHeight: 578
   },
   {
     // 79
+    storyNumber: 79,
   name: "KILLE RAJITHA",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
@@ -1112,10 +1352,13 @@ const stories = [
   package: "4.5 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/079.png",
+    imageWidth: 427,
+    imageHeight: 577
   },
   {
     // 80
+    storyNumber: 80,
   name: "THADI MAHESH",
   education: "BEM",
   fatherProfession: "Daily Wage Worker",
@@ -1126,10 +1369,13 @@ const stories = [
   package: "3.5 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/080.png",
+    imageWidth: 427,
+    imageHeight: 586
   },
   {
     // 81
+    storyNumber: 81,
   name: "PONDARA LOKNATH",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -1140,10 +1386,13 @@ const stories = [
   package: "5 LPA",
   siblings: "2 Elder Brothers",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/081.png",
+    imageWidth: 421,
+    imageHeight: 572
   },
   {
     // 82
+    storyNumber: 82,
   name: "MALLEPU NAVEEN",
   education: "IT",
   fatherProfession: "Contract Labour (Deceased)",
@@ -1154,10 +1403,13 @@ const stories = [
   package: "4.5 LPA",
   siblings: "1 Elder Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/082.png",
+    imageWidth: 427,
+    imageHeight: 581
   },
   {
     // 83
+    storyNumber: 83,
   name: "KONTHAM CHAITANYA",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
@@ -1168,10 +1420,13 @@ const stories = [
   package: "3.3 LPA",
   siblings: "2 Elder Sisters",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/083.png",
+    imageWidth: 425,
+    imageHeight: 575
   },
   {
     // 84
+    storyNumber: 84,
   name: "RAYIBILLI DEEPIKA",
   education: "IT",
   fatherProfession: "Mason",
@@ -1182,11 +1437,14 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Elder Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/084.png",
+    imageWidth: 423,
+    imageHeight: 581
   
   },
   {
     // 85
+    storyNumber: 85,
   name: "PASUPULETI KEERTHANA",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -1197,10 +1455,13 @@ const stories = [
   package: "4.5 LPA",
   siblings: "1 Elder Brother & Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/085.png",
+    imageWidth: 422,
+    imageHeight: 573
   },
   {
     // 86
+    storyNumber: 86,
   name: "GURIMDAPALLI RAMYA SREE",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -1211,10 +1472,13 @@ const stories = [
   package: "5.5 LPA",
   siblings: "1 Younger Brother & Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/086.png",
+    imageWidth: 423,
+    imageHeight: 581
   },
   {
     // 87
+    storyNumber: 87,
   name: "KOONA SRILEKHA",
   education: "ECE",
   fatherProfession: "Daily Wage Worker",
@@ -1225,10 +1489,13 @@ const stories = [
   package: "6 LPA",
   siblings: "2 Elder Sisters",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/087.png",
+    imageWidth: 417,
+    imageHeight: 573
   },
   {
     // 88
+    storyNumber: 88,
   name: "P LINGESHWAR RAO",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
@@ -1239,10 +1506,13 @@ const stories = [
   package: "3 LPA",
   siblings: "1 Elder Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/088.png",
+    imageWidth: 427,
+    imageHeight: 581
   },
   {
     // 89
+    storyNumber: 89,
   name: "ALAKUNTA RAM",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
@@ -1253,10 +1523,13 @@ const stories = [
   package: "3 LPA",
   siblings: "2 Younger Brothers",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/089.png",
+    imageWidth: 425,
+    imageHeight: 576
   },
   {
     // 90
+    storyNumber: 90,
   name: "M JEETHESH KUMAR",
   education: "ECE",
   fatherProfession: "Daily Wage Worker",
@@ -1267,10 +1540,13 @@ const stories = [
   package: "3 LPA",
   siblings: "2 Younger Brothers",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/090.png",
+    imageWidth: 426,
+    imageHeight: 581
   },
   {
     // 91
+    storyNumber: 91,
   name: "ARJUN MAHESH",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -1281,10 +1557,13 @@ const stories = [
   package: "3 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/091.png",
+    imageWidth: 422,
+    imageHeight: 573
   },
   {
     // 92
+    storyNumber: 92,
   name: "NAGAM ANIL KUMAR",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -1295,10 +1574,13 @@ const stories = [
   package: "3.6 LPA",
   siblings: "1 Elder Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/092.png",
+    imageWidth: 427,
+    imageHeight: 581
   },
   {
     // 93
+    storyNumber: 93,
    name: "BURLA SAI RAM",
   education: "CSE",
   fatherProfession: "Daily Wage Worker",
@@ -1309,10 +1591,13 @@ const stories = [
   package: "3 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: "" 
+  image: "/PSS%20success%20stories/093.png",
+    imageWidth: 427,
+    imageHeight: 581 
   },
   {
     // 94
+    storyNumber: 94,
   name: "MALAVATH SWAPNA BAI",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
@@ -1323,10 +1608,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Brother & 1 Elder Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/094.png",
+    imageWidth: 425,
+    imageHeight: 577
   },
   {
     // 95
+    storyNumber: 95,
   name: "SHEELAM RAMADEVI",
   education: "IT",
   fatherProfession: "Watchmen",
@@ -1337,10 +1625,13 @@ const stories = [
   package: "5.5 LPA",
   siblings: "1 Elder Sister & 1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/095.png",
+    imageWidth: 427,
+    imageHeight: 575
   },
   {
     // 96
+    storyNumber: 96,
   name: "KUMBLAM DEVIKA",
   education: "ECE",
   fatherProfession: "Watchmen",
@@ -1351,10 +1642,13 @@ const stories = [
   package: "5 LPA",
   siblings: "1 Younger Sister & 1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/096.png",
+    imageWidth: 425,
+    imageHeight: 581
   },
   {
     // 97
+    storyNumber: 97,
   name: "KURAPATI PRAKASH",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
@@ -1365,10 +1659,13 @@ const stories = [
   package: "4 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/097.png",
+    imageWidth: 431,
+    imageHeight: 576
   },
   {
     // 98
+    storyNumber: 98,
   name: "G LAXMI KALYAN",
   education: "CSE",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -1379,10 +1676,13 @@ const stories = [
   package: "2.5 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/098.png",
+    imageWidth: 427,
+    imageHeight: 576
   },
   {
     // 99
+    storyNumber: 99,
   name: "SYED SANIYA",
   education: "MECH",
   fatherProfession: "Auto Driver",
@@ -1393,10 +1693,13 @@ const stories = [
   package: "2.4 LPA",
   siblings: "2 Younger Sisters & 1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/099.png",
+    imageWidth: 426,
+    imageHeight: 577
   },
   {
     // 100
+    storyNumber: 100,
   name: "MEESALA SANDHYA",
   education: "IT",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -1407,10 +1710,13 @@ const stories = [
   package: "4.5 LPA",
   siblings: "2 Elder Brothers",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/100.png",
+    imageWidth: 427,
+    imageHeight: 577
   },
   {
     // 101
+    storyNumber: 101,
   name: "KAREDI SUCHITHRA",
   education: "ETM",
   fatherProfession: "Gardener",
@@ -1421,10 +1727,13 @@ const stories = [
   package: "16.5 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/101.png",
+    imageWidth: 428,
+    imageHeight: 577
   },
 {
     // 102
+    storyNumber: 102,
    name: "RAMAVATH VENNELA",
   education: "ECE",
   fatherProfession: "Daily Wage Worker",
@@ -1435,10 +1744,13 @@ const stories = [
   package: "4.5 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/102.png",
+    imageWidth: 405,
+    imageHeight: 547
   },
 {
     // 103
+    storyNumber: 103,
   name: "AKINENIPALLY VENNELA",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
@@ -1449,10 +1761,13 @@ const stories = [
   package: "4.5 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Married, Husband Working As Bank Employee",
-  image: ""
+  image: "/PSS%20success%20stories/103.png",
+    imageWidth: 408,
+    imageHeight: 542
   },
 {
     // 104
+    storyNumber: 104,
   name: "BAKKA CHANDRAKALA",
   education: "AIML",
   fatherProfession: "Daily Wage Worker (Deceased)",
@@ -1463,10 +1778,13 @@ const stories = [
   package: "4.6 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/104.png",
+    imageWidth: 407,
+    imageHeight: 550
   },
 {
     // 105
+    storyNumber: 105,
    name: "AFREEN BAGUM",
   education: "ECE",
   fatherProfession: "Daily Wage Worker",
@@ -1477,10 +1795,13 @@ const stories = [
   package: "2.5 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/105.png",
+    imageWidth: 405,
+    imageHeight: 547
   },
 {
     // 106
+    storyNumber: 106,
   name: "KUMBLAM GANGOTHRI",
   education: "ECE",
   fatherProfession: "Daily Wage Worker",
@@ -1491,10 +1812,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Brother and Elder Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/106.png",
+    imageWidth: 418,
+    imageHeight: 570
   },
 {
     // 107
+    storyNumber: 107,
   name: "VALLEPU SUSHMA",
   education: "IT",
   fatherProfession: "Daily Wage Worker",
@@ -1505,10 +1829,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/107.png",
+    imageWidth: 403,
+    imageHeight: 546
   },
 {
     // 108
+    storyNumber: 108,
   name: "THARUN KUMAR",
   education: "CSE",
   fatherProfession: "Watchman",
@@ -1519,10 +1846,13 @@ const stories = [
   package: "3 LPA",
   siblings: "1 Younger Brother and 1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/108.png",
+    imageWidth: 420,
+    imageHeight: 570
   },
 {
     // 109
+    storyNumber: 109,
   name: "PEMMANPUDI SAI RAM",
   education: "CSE",
   fatherProfession: "Watchman",
@@ -1533,10 +1863,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Younger Brother and 1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/109.png",
+    imageWidth: 405,
+    imageHeight: 542
   },
 {
     // 110
+    storyNumber: 110,
   name: "A BALA KRISHNA",
   education: "CSO",
   fatherProfession: "Watchman",
@@ -1547,10 +1880,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Elder Brother, One Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/110.png",
+    imageWidth: 402,
+    imageHeight: 541
   },
 {
     // 111
+    storyNumber: 111,
   name: "BAKKA KRISHNATEJA",
   education: "CSB",
   fatherProfession: "Supervisor",
@@ -1561,10 +1897,13 @@ const stories = [
   package: "6 LPA",
   siblings: "1 Elder Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/111.png",
+    imageWidth: 425,
+    imageHeight: 573
   },
 {
     // 112
+    storyNumber: 112,
   name: "VARIGOTHAM VAMSHI",
   education: "CSE",
   fatherProfession: "Watchman",
@@ -1575,10 +1914,13 @@ const stories = [
   package: "3 LPA",
   siblings: "1 Younger Brother and 1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/112.png",
+    imageWidth: 397,
+    imageHeight: 542
   },
 {
     // 113
+    storyNumber: 113,
   name: "MATEPARTHI HEMAMALINI",
   education: "CSE",
   fatherProfession: "Shop Keeper",
@@ -1589,10 +1931,13 @@ const stories = [
   package: "9 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/113.png",
+    imageWidth: 425,
+    imageHeight: 582
   },
 {
     // 114
+    storyNumber: 114,
   name: "BURIDI NEELAKANTAM",
   education: "CSE",
   fatherProfession: "Expired",
@@ -1603,10 +1948,13 @@ const stories = [
   package: "3.5 LPA",
   siblings: "2 Elder Sisters",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/114.png",
+    imageWidth: 467,
+    imageHeight: 641
   },
 {
     // 115
+    storyNumber: 115,
   name: "KAKINADA LEELA",
   education: "CSE",
   fatherProfession: "Carpenter",
@@ -1617,10 +1965,13 @@ const stories = [
   package: "4.5 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/115.png",
+    imageWidth: 480,
+    imageHeight: 651
   },
 {
     // 116
+    storyNumber: 116,
   name: "R.JAY VINAY KUMAR",
   education: "MECH",
   fatherProfession: "electrision",
@@ -1631,10 +1982,13 @@ const stories = [
   package: "4.17 LPA",
   siblings: "1 Younger Sister",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/116.png",
+    imageWidth: 470,
+    imageHeight: 637
   },
 {
     // 117
+    storyNumber: 117,
   name: "TISHA GUNDAIAHGARI",
   education: "ECE",
   fatherProfession: "Expired",
@@ -1645,217 +1999,269 @@ const stories = [
   package: "4 LPA",
   siblings: "1 Young Brother",
   maritalStatus: "Single",
-  image: ""
+  image: "/PSS%20success%20stories/117.png",
+    imageWidth: 472,
+    imageHeight: 635
   }
 
 ];
 
 const STORIES_PER_PAGE = 15;
+const TOTAL_STORIES = stories.length;
+const TOTAL_PAGES = Math.ceil(TOTAL_STORIES / STORIES_PER_PAGE);
 
-export default function SuccessStories() {
-  const [currentPage, setCurrentPage] = useState(1);
-  const [isLoading, setIsLoading] = useState(true);
+type Story = (typeof stories)[number];
 
-  const totalPages = Math.ceil(stories.length / STORIES_PER_PAGE);
-  const startIndex = (currentPage - 1) * STORIES_PER_PAGE;
-  const currentStories = stories.slice(startIndex, startIndex + STORIES_PER_PAGE);
+function parsePage(value: string | null): number {
+  if (!value || !/^\d+$/.test(value)) return 1;
+  const page = Number(value);
+  if (!Number.isSafeInteger(page)) return 1;
+  return Math.min(TOTAL_PAGES, Math.max(1, page));
+}
 
-  useEffect(() => {
-    setIsLoading(true);
-    const timer = setTimeout(() => {
-      setIsLoading(false);
-    }, 2000);
-    return () => timer && clearTimeout(timer);
-  }, [currentPage]);
+function pageUrl(page: number): string {
+  return page === 1 ? '/success-stories' : '/success-stories?page=' + page;
+}
 
-  const handlePrev = () => {
-    if (currentPage > 1) {
-      setCurrentPage(currentPage - 1);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
+function StoryCard({ story, priority }: { story: Story; priority: boolean }) {
+  const storyId = 'story-' + String(story.storyNumber).padStart(3, '0');
+  const name = story.name.trim();
+  const education = story.education.trim();
 
-  const handleNext = () => {
-    if (currentPage < totalPages) {
-      setCurrentPage(currentPage + 1);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
+  // Values are transcribed from the original public success stories.
+  // Family and salary fields are unchanged, and are excluded from supported
+  // search snippets with data-nosnippet. This does not make them private.
+  const fields = [
+    { label: "Father's profession", value: story.fatherProfession, sensitive: true },
+    { label: 'Joined PSS Trust', value: story.joinedYear },
+    { label: 'Studied', value: story.studied },
+    { label: 'Reported employer / organization', value: story.company },
+    { label: 'Reported designation', value: story.designation },
+    { label: 'Reported annual package', value: story.package, sensitive: true },
+    { label: 'Siblings', value: story.siblings, sensitive: true },
+    { label: 'Marital status', value: story.maritalStatus, sensitive: true },
+  ].filter((field) => field.value.trim().length > 0);
 
   return (
-    <div className="min-h-screen bg-white py-16 lg:py-24 px-6 lg:px-8">
-      <div className="max-w-6xl mx-auto">
-        <div className="text-center mb-16">
-          <h1 className="text-2xl sm:text-4xl md:text-5xl lg:text-5xl font-bold text-teal-900 mb-8">Success Stories</h1>
-          <div className="flex items-center justify-center gap-4">
-            <div className="h-1 w-16 bg-orange-400 rounded-full"></div>
-            <GraduationCap className="w-8 h-8 text-slate-900" />
-            <div className="h-1 w-16 bg-orange-400 rounded-full"></div>
-          </div>
+    <article
+      id={storyId}
+      aria-labelledby={storyId + '-heading'}
+      className="bg-white rounded-3xl overflow-hidden shadow-xl border border-slate-100 p-5 sm:p-6 lg:p-10 w-full scroll-mt-28"
+    >
+      <div className="flex flex-col lg:flex-row items-center lg:items-start gap-6 lg:gap-12">
+        <div className="w-full max-w-[280px] sm:max-w-[320px] shrink-0">
+          <img
+            src={story.image}
+            alt={name + ' – PSS Trust student success story'}
+            width={story.imageWidth}
+            height={story.imageHeight}
+            loading={priority ? 'eager' : 'lazy'}
+            decoding="async"
+            fetchPriority={priority ? 'high' : 'auto'}
+            className="w-full h-auto object-contain"
+          />
         </div>
+
+        <div className="flex-1 w-full min-w-0">
+          <header className="mb-5 pb-4 border-b border-slate-100">
+            <h2
+              id={storyId + '-heading'}
+              className="text-xl sm:text-2xl lg:text-3xl font-bold text-teal-900 break-words"
+            >
+              {name}
+            </h2>
+            {education && (
+              <p className="mt-2 text-sm sm:text-base font-medium text-slate-600 break-words">
+                {education}
+              </p>
+            )}
+          </header>
+
+          <dl className="space-y-3 text-slate-800 text-sm sm:text-base">
+            {fields.map((field) => (
+              <div
+                key={field.label}
+                data-nosnippet={field.sensitive ? '' : undefined}
+                className="grid grid-cols-1 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)] gap-1 sm:gap-3"
+              >
+                <dt className="font-semibold text-slate-700">{field.label}</dt>
+                <dd className="min-w-0 break-words text-slate-600">{field.value.trim()}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+// Route-level SEO metadata is managed by App.tsx and vite.config.ts.
+// Pagination uses real links so each result page is directly reachable
+// and browser Back/Forward restores the selected page.
+// The canonical URL remains /success-stories as configured in App.tsx.
+export default function SuccessStories() {
+  const [searchParams] = useSearchParams();
+  const currentPage = parsePage(searchParams.get('page'));
+  const startIndex = (currentPage - 1) * STORIES_PER_PAGE;
+  const currentStories = stories.slice(startIndex, startIndex + STORIES_PER_PAGE);
+  const previousPage = useRef(currentPage);
+
+  // Content is available immediately; no simulated loading delay.
+  useEffect(() => {
+    if (previousPage.current !== currentPage) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      previousPage.current = currentPage;
+    }
+  }, [currentPage]);
+
+  return (
+    <div className="min-h-screen bg-white py-12 sm:py-16 lg:py-24 px-5 sm:px-6 lg:px-8">
+      <div className="max-w-6xl mx-auto">
+        <header className="text-center mb-10 lg:mb-14">
+          <h1 className="text-2xl sm:text-4xl md:text-5xl font-bold text-teal-900 mb-5 tracking-tight">
+            PSS Trust Student Success Stories
+          </h1>
+          <div aria-hidden="true" className="flex items-center justify-center gap-4 mb-6">
+            <span className="h-1 w-12 sm:w-16 bg-orange-400 rounded-full" />
+            <GraduationCap className="w-8 h-8 text-slate-900" />
+            <span className="h-1 w-12 sm:w-16 bg-orange-400 rounded-full" />
+          </div>
+          <p className="text-sm sm:text-base lg:text-lg text-slate-600 max-w-3xl mx-auto leading-relaxed">
+            Discover the educational and career journeys of students supported
+            by Potukuchi Somasundara Social Welfare &amp; Charitable Trust
+            (PSS Trust) in Hyderabad, Telangana. These stories document the
+            trust’s work in education, mentoring and career guidance.
+          </p>
+          <p className="mt-4 text-xs sm:text-sm text-slate-500 max-w-3xl mx-auto leading-relaxed">
+            Profiles reflect the trust’s published records. Employment, salary
+            and other details may have changed since those records were prepared.
+          </p>
+          <p
+            role="status"
+            aria-live="polite"
+            className="mt-6 text-sm font-semibold text-teal-800"
+          >
+            Showing {startIndex + 1}–{Math.min(startIndex + STORIES_PER_PAGE, TOTAL_STORIES)} of {TOTAL_STORIES} success stories
+          </p>
+        </header>
 
         <div className="space-y-8">
-          {isLoading ? (
-            Array.from({ length: 3 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-100 p-6 lg:p-10 w-full sm:w-full select-none"
-              >
-                <div className="flex flex-col lg:flex-row items-center lg:items-center gap-8 lg:gap-12 animate-pulse">
-                  {/* Left Column Image Skeleton */}
-                  <div className="w-full max-w-[320px] aspect-square bg-slate-200 rounded-2xl shrink-0"></div>
-
-                  {/* Right Column Content Skeleton */}
-                  <div className="flex-1 w-full space-y-6">
-                    <div className="h-8 bg-slate-200 rounded w-2/3 mb-6"></div>
-
-                    <div className="space-y-3">
-                      {Array.from({ length: 8 }).map((_, itemIdx) => (
-                        <div key={itemIdx} className="flex gap-4">
-                          <div className="w-[135px] md:w-[160px] lg:w-[175px] h-4 bg-slate-200 rounded shrink-0"></div>
-                          <div className="w-[10px] h-4 bg-slate-200 rounded shrink-0"></div>
-                          <div className="flex-1 h-4 bg-slate-100 rounded"></div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))
-          ) : (
-            currentStories.map((story, idx) => (
-              <motion.div
-                key={startIndex + idx}
-                initial={{ opacity: 0, y: 30 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4, delay: idx * 0.05 }}
-                className="bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-100 p-6 lg:p-10 w-full sm:w-full pl-6 sm:pl-6 lg:p-10 mx-auto sm:mx-0"
-              >
-                <div className="flex flex-col lg:flex-row items-center lg:items-center gap-8 lg:gap-12">
-                  <div className="relative w-full max-w-[320px] aspect-square shrink-0">
-                    <LazyImage
-                      src={story.image}
-                      alt={story.name}
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-
-                  <div className="flex-1 w-full">
-                    <h2 className="text-xl md:text-2xl lg:text-3xl font-bold text-teal-900 mb-6 border-b border-slate-100 pb-4">
-                      {story.name} ({story.education})
-                    </h2>
-
-                    <div className="flex flex-col gap-3 text-slate-800 mt-[-25px]">
-                      <div className="flex items-start text-xs md:text-sm lg:text-base">
-                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Father's Profession</span>
-                        <span className="w-[10px] shrink-0">:</span>
-                        <span className="flex-1">{story.fatherProfession}</span>
-                      </div>
-                      <div className="flex items-start text-xs md:text-sm lg:text-base">
-                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Joined in Trust</span>
-                        <span className="w-[10px] shrink-0">:</span>
-                        <span className="flex-1">{story.joinedYear}</span>
-                      </div>
-                      <div className="flex items-start text-xs md:text-sm lg:text-base">
-                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Studied</span>
-                        <span className="w-[10px] shrink-0">:</span>
-                        <span className="flex-1">{story.studied}</span>
-                      </div>
-                      <div className="flex items-start text-xs md:text-sm lg:text-base">
-                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Currently Working at</span>
-                        <span className="w-[10px] shrink-0">:</span>
-                        <span className="flex-1">{story.company}</span>
-                      </div>
-                      <div className="flex items-start text-xs md:text-sm lg:text-base">
-                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Designation</span>
-                        <span className="w-[10px] shrink-0">:</span>
-                        <span className="flex-1">{story.designation}</span>
-                      </div>
-                      <div className="flex items-start text-xs md:text-sm lg:text-base">
-                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Package per Annum</span>
-                        <span className="w-[10px] shrink-0">:</span>
-                        <span className="flex-1">{story.package}</span>
-                      </div>
-                      <div className="flex items-start text-xs md:text-sm lg:text-base">
-                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Siblings</span>
-                        <span className="w-[10px] shrink-0">:</span>
-                        <span className="flex-1">{story.siblings}</span>
-                      </div>
-                      <div className="flex items-start text-xs md:text-sm lg:text-base">
-                        <span className="w-[135px] md:w-[160px] lg:w-[175px] font-medium shrink-0">• Marital Status</span>
-                        <span className="w-[10px] shrink-0">:</span>
-                        <span className="flex-1">{story.maritalStatus}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
-            ))
-          )}
+          {currentStories.map((story, index) => (
+            <StoryCard
+              key={story.storyNumber}
+              story={story}
+              priority={index === 0}
+            />
+          ))}
         </div>
 
-        {/* Pagination Controls */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-center gap-6 mt-12 mb-8">
-            <button
-              onClick={handlePrev}
-              disabled={currentPage === 1}
-              className={`flex items-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm transition-all shadow-md
-                ${currentPage === 1
-                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                  : 'bg-teal-700 text-white hover:bg-teal-800 active:scale-95'
-                }`}
-            >
-              <ChevronLeft className="w-4 h-4" />
-              Previous
-            </button>
+        {/* SEO-friendly, shareable pagination with real anchor links. */}
+        {TOTAL_PAGES > 1 && (
+          <nav
+            aria-label="Success stories pagination"
+            className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 mt-12 mb-10"
+          >
+            {currentPage > 1 ? (
+              <Link
+                to={pageUrl(currentPage - 1)}
+                rel="prev"
+                className="flex items-center justify-center gap-1.5 sm:gap-2 px-4 sm:px-6 py-3 rounded-xl font-semibold text-sm bg-teal-700 text-white hover:bg-teal-800"
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                Previous
+              </Link>
+            ) : (
+              <span
+                aria-disabled="true"
+                className="flex items-center justify-center gap-1.5 sm:gap-2 px-4 sm:px-6 py-3 rounded-xl font-semibold text-sm bg-slate-100 text-slate-400"
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                Previous
+              </span>
+            )}
 
-            <span className="text-slate-600 font-medium text-sm">
-              Page {currentPage} of {totalPages}
-            </span>
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {Array.from({ length: TOTAL_PAGES }, (_, index) => index + 1).map((page) => (
+                <Link
+                  key={page}
+                  to={pageUrl(page)}
+                  aria-label={'Page ' + page}
+                  aria-current={page === currentPage ? 'page' : undefined}
+                  className={
+                    'inline-flex w-9 h-9 sm:w-10 sm:h-10 items-center justify-center rounded-lg text-sm font-semibold transition-colors ' +
+                    (page === currentPage
+                      ? 'bg-teal-700 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-teal-50 hover:text-teal-900')
+                  }
+                >
+                  {page}
+                </Link>
+              ))}
+            </div>
 
-            <button
-              onClick={handleNext}
-              disabled={currentPage === totalPages}
-              className={`flex items-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm transition-all shadow-md
-                ${currentPage === totalPages
-                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                  : 'bg-teal-700 text-white hover:bg-teal-800 active:scale-95'
-                }`}
-            >
-              Next
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
+            {currentPage < TOTAL_PAGES ? (
+              <Link
+                to={pageUrl(currentPage + 1)}
+                rel="next"
+                className="flex items-center justify-center gap-1.5 sm:gap-2 px-4 sm:px-6 py-3 rounded-xl font-semibold text-sm bg-teal-700 text-white hover:bg-teal-800"
+              >
+                Next
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+            ) : (
+              <span
+                aria-disabled="true"
+                className="flex items-center justify-center gap-1.5 sm:gap-2 px-4 sm:px-6 py-3 rounded-xl font-semibold text-sm bg-slate-100 text-slate-400"
+              >
+                Next
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </span>
+            )}
+
+            <p className="w-full text-center text-sm text-slate-500 mt-1">
+              Page {currentPage} of {TOTAL_PAGES}
+            </p>
+          </nav>
         )}
 
-        <motion.div
-          initial={{ opacity: 0 }}
-          whileInView={{ opacity: 1 }}
-          viewport={{ once: true }}
-          className="mt-8 bg-indigo-900 rounded-3xl p-8 lg:p-16 text-center text-white shadow-2xl relative overflow-hidden"
+        {/* Existing call to action, now connected to real public routes. */}
+        <section
+          aria-labelledby="mission-heading"
+          className="mt-8 bg-indigo-900 rounded-3xl p-7 sm:p-8 lg:p-16 text-center text-white shadow-xl relative overflow-hidden"
         >
-          <div className="absolute top-0 left-0 w-full h-full opacity-10 pointer-events-none">
-            <div className="absolute top-1/4 -left-20 w-96 h-96 bg-white rounded-full blur-3xl"></div>
-            <div className="absolute bottom-1/4 -right-20 w-96 h-96 bg-indigo-400 rounded-full blur-3xl"></div>
+          <div aria-hidden="true" className="absolute inset-0 opacity-10 pointer-events-none">
+            <div className="absolute top-1/4 -left-20 w-96 h-96 bg-white rounded-full blur-3xl" />
+            <div className="absolute bottom-1/4 -right-20 w-96 h-96 bg-indigo-400 rounded-full blur-3xl" />
           </div>
 
           <div className="relative z-10">
-            <GraduationCap className="w-16 h-16 mx-auto mb-6 text-emerald-400" />
-            <h2 className="text-2xl lg:text-4xl font-bold mb-6">Join Our Mission of Transformation</h2>
-            <p className="text-indigo-100 max-w-2xl mx-auto mb-10 text-lg">
-              Every success story is a testament to the power of collective support. Help us create more stories like these.
+            <GraduationCap aria-hidden="true" className="w-12 h-12 lg:w-16 lg:h-16 mx-auto mb-6 text-emerald-400" />
+            <h2 id="mission-heading" className="text-2xl lg:text-4xl font-bold mb-5">
+              Join Our Mission of Transformation
+            </h2>
+            <p className="text-indigo-100 max-w-2xl mx-auto mb-8 text-sm sm:text-base lg:text-lg leading-relaxed">
+              Learn about the trust’s educational support programs, or contact
+              PSS Trust to ask how you can support students and help create
+              more opportunities for education.
             </p>
             <div className="flex flex-wrap justify-center gap-4">
-              <button className="px-8 py-4 bg-white text-indigo-900 font-bold rounded-xl hover:bg-indigo-50 transition-all shadow-lg">
+              <Link
+                to="/contact-us"
+                className="inline-flex items-center justify-center gap-2 px-6 sm:px-8 py-3 sm:py-4 bg-white text-indigo-900 font-bold rounded-xl hover:bg-indigo-50 transition-colors shadow-lg"
+              >
                 Support a Student
-              </button>
-              <button className="px-8 py-4 bg-indigo-700 text-white font-bold rounded-xl hover:bg-indigo-600 transition-all border border-indigo-500">
-                Learn More
-              </button>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/our-impact"
+                className="inline-flex items-center justify-center gap-2 px-6 sm:px-8 py-3 sm:py-4 bg-indigo-700 text-white font-bold rounded-xl hover:bg-indigo-600 transition-colors border border-indigo-500"
+              >
+                Learn About Our Impact
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
             </div>
           </div>
-        </motion.div>
+        </section>
       </div>
     </div>
   );
