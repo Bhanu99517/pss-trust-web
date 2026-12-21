@@ -1,85 +1,113 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-IN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="google-site-verification" content="2VZA8qHNhpbMjgy9E__VsM5O2WDZzQANppG2VIZthV4" />
-    <!-- Primary Meta -->
-    <title>PSS Trust</title>
-    <meta name="description" content="Developed by a team of Diploma students, this web application for Potukuchi Somasundara Social Welfare & Charitable Trust (PSS Trust) demonstrates how technology can be leveraged to strengthen social welfare initiatives. The project was created to provide a secure, efficient, and accessible digital platform for managing the Trust's activities and serving the community effectively. Project Team: G Bhanu Prakash (Bhanu99517), S Praveen Kumar (Praveen7343), and Vinay Kumar (vinay99593)." />
-    <meta name="keywords" content="Potukuchi Somasundara Social Welfare & Charitable Trust, pss, pss trust, PSS Trust, psstrust, PSS TRUST, PSS TRUST MIYAPUR, PSS Trust Miyapur, G Bhanu Prakash, bhanutechlab, Bhanu99517, Praveen7343" />
-    <meta name="author" content="@Bhanu99517, BhanuTechLab, Praveen7343" />
-    <meta name="robots" content="index, follow" />
+
+    <!-- Homepage metadata: route-specific HTML will be generated at build time. -->
+    <title>PSS Trust | Education &amp; Student Welfare NGO in Hyderabad</title>
+    <meta name="description" content="PSS Trust (Potukuchi Somasundara Social Welfare &amp; Charitable Trust) supports underprivileged students through education, mentoring and career guidance in Hyderabad." />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://pss-trust.vercel.app/" />
 
-    <!-- Open Graph -->
-    <meta property="og:type" content="application" />
-    <meta property="og:url" contenthref="https://pss-trust.vercel.app/" />
-    <meta property="og:title" content="PSS Trust" />
-    <meta property="og:description" content="Passionate about creating elegant solutions to complex problems. I build beautiful, performant, and accessible web applications with modern technologies." />
-    <meta property="og:image" content="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/7173b553-2c48-4f0a-9338-6c5ee1e3814d/397ea2de-c0ca-498c-a920-221539ef13fe.jpeg" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
+    <!-- Branding -->
+    <meta name="application-name" content="PSS Trust" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+
+    <!-- Open Graph: link previews -->
+    <meta property="og:type" content="website" />
     <meta property="og:site_name" content="PSS Trust" />
     <meta property="og:locale" content="en_IN" />
+    <meta property="og:url" content="https://pss-trust.vercel.app/" />
+    <meta property="og:title" content="PSS Trust | Education &amp; Student Welfare NGO in Hyderabad" />
+    <meta property="og:description" content="PSS Trust (Potukuchi Somasundara Social Welfare &amp; Charitable Trust) supports underprivileged students through education, mentoring and career guidance in Hyderabad." />
+    <meta property="og:image" content="https://pss-trust.vercel.app/images/PSS-Banner.png" />
+    <meta property="og:image:width" content="1854" />
+    <meta property="og:image:height" content="848" />
+    <meta property="og:image:alt" content="PSS Trust education and student welfare banner" />
 
-    <!-- Twitter Card -->
+    <!-- X / Twitter and supported social previews -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:site" content="@bhanu99517" />
-    <meta name="twitter:creator" content="@bhanu99517" />
-    <meta name="twitter:title" content="G Bhanu Prakash | Full Stack Developer & AI Enthusiast" />
-    <meta name="twitter:description" content="Passionate about creating elegant solutions to complex problems. Building beautiful web apps with modern technologies." />
-    <meta name="twitter:image" content="https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/7173b553-2c48-4f0a-9338-6c5ee1e3814d/397ea2de-c0ca-498c-a920-221539ef13fe.jpeg" />
+    <meta name="twitter:title" content="PSS Trust | Education &amp; Student Welfare NGO in Hyderabad" />
+    <meta name="twitter:description" content="Education, mentoring and career guidance for underprivileged students, supported by PSS Trust in Hyderabad, Telangana." />
+    <meta name="twitter:image" content="https://pss-trust.vercel.app/images/PSS-Banner.png" />
+    <meta name="twitter:image:alt" content="PSS Trust education and student welfare banner" />
 
-    <!-- icon -->
-    <link rel="icon" type="image/png" href="/icon-192.png" />
-    
-    <!-- Sitemap -->
-    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
-
-    <!-- Schema.org JSON-LD: tells Google exactly who you are -->
+    <!-- Organization and website identity -->
     <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "Person",
-      "name": "G Bhanu Prakash",
-      "alternateName": ["Bhanu Prakash", "BhanuTechLab", "Bhanu99517"],
-      "url": "https://pss-trust.vercel.app/",
-      "image": "https://rdnrbgocszptdiljdcvw.supabase.co/storage/v1/object/public/shared-files/7173b553-2c48-4f0a-9338-6c5ee1e3814d/397ea2de-c0ca-498c-a920-221539ef13fe.jpeg",
-      "description": "Full Stack Developer, App Developer, and AI Enthusiast from Hyderabad, India. Passionate about creating elegant solutions to complex problems.",
-      "jobTitle": "Full Stack Developer & AI Enthusiast",
-      "address": {
-        "@type": "PostalAddress",
-        "addressLocality": "Hyderabad",
-        "addressRegion": "Telangana",
-        "addressCountry": "IN"
-      },
-      "knowsAbout": ["React", "TypeScript", "JavaScript", "Firebase", "Web Development", "App Development", "Artificial Intelligence", "Open Source"],
-      "sameAs": [
-        "https://github.com/Bhanu99517",
-        "https://github.com/BhanuTechLab",
-        "https://www.linkedin.com/in/g-bhanu-prakash-18a476340",
-        "https://www.x.com/bhanu99517",
-        "https://www.instagram.com/_g_bhanu_prakash_",
-        "https://www.youtube.com/@GBhanuPrakash-zg5yp",
-        "https://bhanutechlab.vercel.app",
-        "https://pss-trust.vercel.app",
-        "https://my-art-gallery-pro.vercel.app",
-        "https://shareit-link.vercel.app",
-        "https://gps-location-scanner.vercel.app"
-      ]
-    }
-    </script>
-
-    <!-- WebSite schema -->
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "WebApplication",
-      "name": "PSS Trust",
-      "alternateName": "pss trust",
-      "url": "https://pss-trust.vercel.app/"
-    }
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "NGO",
+            "@id": "https://pss-trust.vercel.app/#organization",
+            "name": "PSS Trust",
+            "legalName": "Potukuchi Somasundara Social Welfare and Charitable Trust",
+            "alternateName": "Potukuchi Somasundara Social Welfare & Charitable Trust",
+            "url": "https://pss-trust.vercel.app/",
+            "description": "A non-profit organization supporting underprivileged students through education, academic assistance, mentoring and career guidance.",
+            "foundingDate": "2003-08-15",
+            "identifier": {
+              "@type": "PropertyValue",
+              "propertyID": "Trust registration number",
+              "value": "95/2003"
+            },
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://pss-trust.vercel.app/icon-512.png",
+              "width": 512,
+              "height": 512
+            },
+            "image": "https://pss-trust.vercel.app/images/PSS-Banner.png",
+            "address": {
+              "@type": "PostalAddress",
+              "streetAddress": "#2530/79, Watertank, Mathrusree Nagar, Miyapur",
+              "addressLocality": "Hyderabad",
+              "addressRegion": "Telangana",
+              "postalCode": "500049",
+              "addressCountry": "IN"
+            },
+            "email": "info@psstrust.org",
+            "telephone": "+91-9346206332",
+            "areaServed": {
+              "@type": "State",
+              "name": "Telangana"
+            },
+            "sameAs": [
+              "https://www.facebook.com/people/PssTrust/100080242307255/",
+              "https://in.linkedin.com/company/potukuchi-somasundara-social-welfare-and-charitable-trust",
+              "https://www.youtube.com/@psstrust"
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://pss-trust.vercel.app/#website",
+            "url": "https://pss-trust.vercel.app/",
+            "name": "PSS Trust",
+            "alternateName": "Potukuchi Somasundara Social Welfare and Charitable Trust",
+            "inLanguage": "en-IN",
+            "publisher": {
+              "@id": "https://pss-trust.vercel.app/#organization"
+            }
+          },
+          {
+            "@type": "WebPage",
+            "@id": "https://pss-trust.vercel.app/#webpage",
+            "url": "https://pss-trust.vercel.app/",
+            "name": "PSS Trust | Education & Student Welfare NGO in Hyderabad",
+            "description": "PSS Trust provides educational support, mentoring and career guidance for underprivileged students in Hyderabad, Telangana.",
+            "isPartOf": {
+              "@id": "https://pss-trust.vercel.app/#website"
+            },
+            "about": {
+              "@id": "https://pss-trust.vercel.app/#organization"
+            },
+            "inLanguage": "en-IN"
+          }
+        ]
+      }
     </script>
   </head>
   <body>
@@ -87,4 +115,3 @@
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-
