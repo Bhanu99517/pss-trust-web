@@ -1,0 +1,748 @@
+/**
+ * PSS Trust — server-only face enrollment API.
+ *
+ * Save at: api/face.ts
+ * Route: POST /api/face
+ *
+ * Matches src/components/FaceRegistration.tsx. Intentionally disabled until
+ * the private database migration and authenticated session issuer are ready.
+ * No browser-to-biometric-table writes. No public photos. No paid face API.
+ *
+ * SERVER ENVIRONMENT (Vercel; never put the secret in a VITE_ variable):
+ *   SUPABASE_URL (or existing VITE_SUPABASE_URL)
+ *   SUPABASE_SERVICE_ROLE_KEY
+ *   PSS_FACE_APP_ORIGIN=https://pss-trust.vercel.app
+ *   PSS_FACE_ENABLED=true  (ONLY after migration and authentication tests)
+ *
+ * AUTH CONTRACT:
+ * A separate, repaired authentication/onboarding flow must issue a random
+ * 32-byte base64url cookie named __Host-pss-session, with Secure, HttpOnly,
+ * SameSite=Strict, Path=/ and an appropriate short lifetime (no Domain).
+ * Store only SHA-256(cookie value as UTF-8) in the private session table.
+ * Existing localStorage roles, supplied student IDs, public signup codes and
+ * the old OTP success response are NOT authenticated sessions.
+ *
+ * DATABASE CONTRACT (next migration, transactional and service-role-only):
+ * public.pss_face_enrollment(p_session_hash text, p_operation jsonb) -> jsonb
+ *
+ * p_operation contains a validated action + studentId and, as appropriate:
+ *   begin-enrollment: enrollmentId, challenge {id,challenges,ttlSeconds}
+ *   issue-enrollment-challenge: enrollmentId, sampleNumber,
+ *                             previousChallengeId, challenge proposal
+ *   submit-enrollment: enrollmentId, samples [{challengeId,
+ *                      completedChallenges,durationMs}], faceDescriptor,
+ *                      modelVersion, consistencyThreshold
+ *   enrollment-status / cancel-enrollment: enrollmentId
+ *   find-enrollment: studentId
+ *   review-enrollment: enrollmentId, decision, attestation (approve only)
+ *
+ * DB returns either:
+ *   {ok:true,studentId,enrollmentId,sampleNumber,challenge:
+ *        {id,challenges,expiresAt}}                        for begin/issue
+ *   {ok:true,studentId,enrollmentId,status}               for other actions
+ *   {ok:false,errorCode:<one of ERROR_MAP>}                for rejections
+ *
+ * The DB function MUST, within one transaction:
+ *   1. Resolve the hashed cookie to a nonexpired/nonrevoked server session;
+ *      check target-student authority, branch/role and stored consent.
+ *      A studentId or a client-supplied role is never permission.
+ *   2. Lock the student/enrollment rows and apply persistent rate limits
+ *      per actor and student (not process-memory rate limits).
+ *      Don't create a second enrollment while a review is pending.
+ *   3. Generate expiry using DB time: at most 15 minutes per capture
+ *      enrollment and 4 minutes per challenge. Bind challenge IDs/plans
+ *      to session, actor, student, enrollment and ordered sample slot.
+ *      Renewing a slot invalidates its old challenge. Advancing one slot
+ *      seals the previous unexpired challenge; sealing is NOT proof of
+ *      capture. Require all three correct, ordered, unique challenges on
+ *      submit, the last unexpired, and atomically consume them.
+ *   4. Store ONLY the server-selected descriptor in a private pending
+ *      review record; do not activate a template on submission.
+ *      Never store a submitted photo or video. Bound pending retention.
+ *   5. Re-check an authorized staff reviewer's scope, independently
+ *      recorded in-person supervision, identity and consent before
+ *      approval; attestations from clients alone are not sufficient.
+ *      Atomically upsert attendance_faces and return "registered" only
+ *      after a genuine approved commit. Cancel/reject/expire securely,
+ *      clear pending templates and retain minimal audit metadata.
+ *   6. Return only the controlled response fields above. Never return
+ *      descriptors, identifying face images, session hashes or DB errors.
+ *      Restrict EXECUTE to service_role; revoke public/anon/authenticated
+ *      grants on biometric, session, enrollment and challenge state.
+ *
+ * IMPORTANT: Browser-reported challenge completions are untrusted.
+ * This server checks request integrity, authorization (via the DB
+ * transaction), consistency and challenge sequencing. Neither 2-D
+ * descriptors nor this endpoint constitute independent presentation-attack
+ * detection or physical depth measurement. No automatic attendance action
+ * is implemented here. Supervised enrollment is required before approval.
+ */
+
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
+
+const SESSION_COOKIE = '__Host-pss-session';
+const DEFAULT_APP_ORIGIN = 'https://pss-trust.vercel.app';
+const DATABASE_FUNCTION = 'pss_face_enrollment';
+const SAMPLE_COUNT = 3;
+const DESCRIPTOR_LENGTH = 128;
+const CHALLENGE_TTL_SECONDS = 240;
+const MAX_CAPTURE_DURATION_MS = 65_000;
+const MAX_BODY_BYTES = 48 * 1024;
+const DATABASE_TIMEOUT_MS = 12_000;
+
+// Starting value for a supervised pilot. Must be calibrated with consented
+// representative data before using any similarity threshold in production.
+const CONSISTENCY_THRESHOLD = 0.55;
+const MODEL_VERSION = 'face-api-js-0.22.2-ssd-mobilenetv1-landmark68-recognition';
+
+const CHALLENGES = ['blink', 'turn-left', 'turn-right', 'move-closer'] as const;
+type ChallengeName = (typeof CHALLENGES)[number];
+type EnrollmentStatus = 'registered' | 'pending-review' | 'rejected' | 'expired' | 'cancelled';
+
+type RecordValue = Record<string, unknown>;
+
+type ChallengeProposal = {
+  id: string;
+  challenges: ChallengeName[];
+  ttlSeconds: number;
+};
+
+type CaptureSample = {
+  descriptor: number[];
+  challengeId: string;
+  completedChallenges: ChallengeName[];
+  durationMs: number;
+};
+
+type EnrollmentOperation =
+  | {
+      action: 'begin-enrollment';
+      studentId: string;
+      enrollmentId: string;
+      challenge: ChallengeProposal;
+    }
+  | {
+      action: 'issue-enrollment-challenge';
+      studentId: string;
+      enrollmentId: string;
+      sampleNumber: number;
+      previousChallengeId: string;
+      challenge: ChallengeProposal;
+    }
+  | {
+      action: 'submit-enrollment';
+      studentId: string;
+      enrollmentId: string;
+      samples: Omit<CaptureSample, 'descriptor'>[];
+      faceDescriptor: number[];
+      modelVersion: string;
+      consistencyThreshold: number;
+    }
+  | {
+      action: 'enrollment-status' | 'cancel-enrollment';
+      studentId: string;
+      enrollmentId: string;
+    }
+  | {
+      action: 'find-enrollment';
+      studentId: string;
+    }
+  | {
+      action: 'review-enrollment';
+      studentId: string;
+      enrollmentId: string;
+      decision: 'approve' | 'reject';
+      attestation?: {
+        inPersonIdentityConfirmed: true;
+        supervisedCaptureConfirmed: true;
+        consentConfirmed: true;
+      };
+    };
+
+const ERROR_MAP = {
+  unauthenticated: [401, 'An authenticated session is required.'],
+  forbidden: [403, 'This enrollment is not authorized.'],
+  consent_required: [403, 'Enrollment requires documented consent.'],
+  not_found: [409, 'This enrollment is not available.'],
+  session_conflict: [409, 'An enrollment already exists or needs review.'],
+  invalid_state: [409, 'This enrollment is no longer in the expected state.'],
+  invalid_challenge: [409, 'The capture challenge is no longer valid.'],
+  challenge_expired: [410, 'The capture challenge has expired.'],
+  enrollment_expired: [410, 'The enrollment has expired.'],
+  invalid_samples: [400, 'The capture samples could not be accepted.'],
+  review_required: [403, 'Authorized in-person review is required.'],
+  rate_limited: [429, 'Too many requests. Please wait before trying again.'],
+  not_ready: [503, 'The face enrollment service is not available yet.'],
+  internal: [503, 'The enrollment service is temporarily unavailable.'],
+} as const;
+
+class RequestError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'RequestError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+let serverClient: SupabaseClient | null = null;
+
+function unavailable(): RequestError {
+  return new RequestError(503, 'service-unavailable', 'The face enrollment service is not available yet.');
+}
+
+function invalidRequest(message = 'Invalid enrollment request.'): RequestError {
+  return new RequestError(400, 'invalid-request', message);
+}
+
+function database(): SupabaseClient {
+  if (serverClient) return serverClient;
+
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !secret || secret === process.env.VITE_SUPABASE_ANON_KEY) {
+    throw unavailable();
+  }
+
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      throw unavailable();
+    }
+    // Separate service-role client. Never attach a user access token to it.
+    serverClient = createClient(url, secret, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+    return serverClient;
+  } catch {
+    throw unavailable();
+  }
+}
+
+function isRecord(value: unknown): value is RecordValue {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/** IDs in the existing PSS schema are UUIDs, not login credentials. */
+function isUuid(value: unknown): value is string {
+  return typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+function uuid(value: unknown): string {
+  if (!isUuid(value)) throw invalidRequest();
+  return value.toLowerCase();
+}
+
+function header(req: VercelRequest, name: string): string | undefined {
+  const value = req.headers[name.toLowerCase()];
+  return typeof value === 'string' ? value : undefined;
+}
+
+function trustedOrigin(): string {
+  const raw = process.env.PSS_FACE_APP_ORIGIN ?? DEFAULT_APP_ORIGIN;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.username || url.password ||
+        url.pathname !== '/' || url.search || url.hash) throw unavailable();
+    return url.origin;
+  } catch {
+    throw unavailable();
+  }
+}
+
+function checkRequestOrigin(req: VercelRequest): void {
+  // Fetch POST supplies Origin. Require an exact configured origin, not a
+  // caller-controlled Host/X-Forwarded-Host header or wildcard domain.
+  if (header(req, 'origin') !== trustedOrigin()) {
+    throw new RequestError(403, 'forbidden-origin', 'The request origin is not authorized.');
+  }
+  const fetchSite = header(req, 'sec-fetch-site');
+  if (fetchSite !== undefined && fetchSite !== 'same-origin') {
+    throw new RequestError(403, 'forbidden-origin', 'The request origin is not authorized.');
+  }
+}
+
+function sessionHash(req: VercelRequest): string {
+  const raw = header(req, 'cookie');
+  const denied = () => new RequestError(401, 'authentication-required', 'An authenticated session is required.');
+  if (!raw || raw.length > 16_384) throw denied();
+
+  // Parse ONLY this exact cookie. Reject duplicate cookies instead of
+  // accepting a potentially ambiguous value from req.cookies.
+  const values: string[] = [];
+  for (const part of raw.split(';')) {
+    const item = part.trim();
+    const separator = item.indexOf('=');
+    if (separator < 0) continue;
+    if (item.slice(0, separator) === SESSION_COOKIE) {
+      values.push(item.slice(separator + 1));
+    }
+  }
+
+  if (values.length !== 1 || !/^[A-Za-z0-9_-]{43}$/.test(values[0])) {
+    throw denied();
+  }
+  const token = values[0];
+  const bytes = Buffer.from(token, 'base64url');
+  // Canonical 32-byte random-token encoding. Do not decode arbitrary URLs
+  // or accept session tokens supplied in query parameters or JSON.
+  if (bytes.length !== 32 || bytes.toString('base64url') !== token) {
+    bytes.fill(0);
+    throw denied();
+  }
+  bytes.fill(0);
+
+  // This is merely the lookup digest; it does not establish authentication.
+  // A valid private session + scope MUST be verified by the DB transaction.
+  return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+function readBody(req: VercelRequest): RecordValue {
+  const contentType = header(req, 'content-type')?.split(';', 1)[0].trim().toLowerCase();
+  if (contentType !== 'application/json') {
+    throw new RequestError(415, 'unsupported-content-type', 'Use application/json.');
+  }
+
+  const length = header(req, 'content-length');
+  if (length !== undefined && (!/^\d+$/.test(length) ||
+      !Number.isSafeInteger(Number(length)))) throw invalidRequest();
+  if (length !== undefined && Number(length) > MAX_BODY_BYTES) {
+    throw new RequestError(413, 'request-too-large', 'The request is too large.');
+  }
+
+  let value: unknown = req.body;
+  try {
+    if (Buffer.isBuffer(value)) {
+      if (value.length > MAX_BODY_BYTES) {
+        throw new RequestError(413, 'request-too-large', 'The request is too large.');
+      }
+      value = JSON.parse(value.toString('utf8'));
+    } else if (typeof value === 'string') {
+      if (Buffer.byteLength(value, 'utf8') > MAX_BODY_BYTES) {
+        throw new RequestError(413, 'request-too-large', 'The request is too large.');
+      }
+      value = JSON.parse(value);
+    } else {
+      const serialized = JSON.stringify(value);
+      if (typeof serialized !== 'string') throw invalidRequest();
+      if (Buffer.byteLength(serialized, 'utf8') > MAX_BODY_BYTES) {
+        throw new RequestError(413, 'request-too-large', 'The request is too large.');
+      }
+    }
+  } catch (cause) {
+    if (cause instanceof RequestError) throw cause;
+    throw invalidRequest();
+  }
+  if (!isRecord(value)) throw invalidRequest();
+  return value;
+}
+
+function exactFields(body: RecordValue, allowed: readonly string[]): void {
+  // Reject unexpected fields, including any client "isLive", "verified",
+  // reviewer role, selected template, arbitrary expiry or student auth claim.
+  if (Object.keys(body).length !== allowed.length ||
+      Object.keys(body).some((key) => !allowed.includes(key)) ||
+      allowed.some((key) => !Object.prototype.hasOwnProperty.call(body, key))) {
+    throw invalidRequest();
+  }
+}
+
+function proposal(): ChallengeProposal {
+  const plan: ChallengeName[] = [
+    'blink',
+    randomInt(2) === 0 ? 'turn-left' : 'turn-right',
+    'move-closer',
+  ];
+  // Cryptographically sampled unbiased shuffle; client cannot choose the plan.
+  for (let i = plan.length - 1; i > 0; i -= 1) {
+    const j = randomInt(i + 1);
+    [plan[i], plan[j]] = [plan[j], plan[i]];
+  }
+  return { id: randomUUID(), challenges: plan, ttlSeconds: CHALLENGE_TTL_SECONDS };
+}
+
+function isChallengeName(value: unknown): value is ChallengeName {
+  return CHALLENGES.includes(value as ChallengeName);
+}
+
+function validPlan(value: unknown): value is ChallengeName[] {
+  return Array.isArray(value) && value.length >= 3 && value.length <= 5 &&
+    value.every(isChallengeName) && value.includes('blink') &&
+    value.includes('move-closer') &&
+    value.some((item) => item === 'turn-left' || item === 'turn-right');
+}
+
+function samePlan(a: readonly ChallengeName[], b: readonly ChallengeName[]): boolean {
+  return a.length === b.length && a.every((name, index) => name === b[index]);
+}
+
+function readDescriptor(value: unknown): number[] {
+  if (!Array.isArray(value) || value.length !== DESCRIPTOR_LENGTH) {
+    throw invalidRequest('A compatible face template is required.');
+  }
+
+  const descriptor: number[] = [];
+  let normSquared = 0;
+
+  for (const coordinate of value) {
+    if (typeof coordinate !== 'number' || !Number.isFinite(coordinate) ||
+        Math.abs(coordinate) > 100) {
+      descriptor.fill(0);
+      throw invalidRequest('A compatible face template is required.');
+    }
+    // Preserve the original face-api.js Float32 embedding convention.
+    // Never normalize or hash the descriptor as a matching template.
+    const normalized = Math.fround(coordinate);
+    descriptor.push(normalized);
+    normSquared += normalized * normalized;
+  }
+
+  if (!Number.isFinite(normSquared) || normSquared <= 1e-12) {
+    descriptor.fill(0);
+    throw invalidRequest('A compatible face template is required.');
+  }
+  return descriptor;
+}
+
+function readSample(value: unknown): CaptureSample {
+  if (!isRecord(value)) throw invalidRequest();
+  exactFields(value, ['descriptor', 'challengeId', 'completedChallenges', 'durationMs']);
+  const challengeId = uuid(value.challengeId);
+  if (!validPlan(value.completedChallenges) ||
+      typeof value.durationMs !== 'number' ||
+      !Number.isFinite(value.durationMs) ||
+      value.durationMs <= 0 || value.durationMs > MAX_CAPTURE_DURATION_MS) {
+    throw invalidRequest('The capture metadata could not be accepted.');
+  }
+  return {
+    descriptor: readDescriptor(value.descriptor),
+    challengeId,
+    completedChallenges: [...value.completedChallenges],
+    durationMs: value.durationMs,
+  };
+}
+
+function distance(a: readonly number[], b: readonly number[]): number {
+  let squared = 0;
+  for (let i = 0; i < DESCRIPTOR_LENGTH; i += 1) {
+    const difference = a[i] - b[i];
+    squared += difference * difference;
+  }
+  return Math.sqrt(squared);
+}
+
+/** Validate consistency between the same participant's three captures. */
+function selectTemplate(samples: readonly CaptureSample[]): number[] {
+  if (samples.length !== SAMPLE_COUNT) throw invalidRequest();
+  const sums = samples.map(() => 0);
+
+  for (let i = 0; i < samples.length; i += 1) {
+    for (let j = i + 1; j < samples.length; j += 1) {
+      const d = distance(samples[i].descriptor, samples[j].descriptor);
+      if (!Number.isFinite(d) || d > CONSISTENCY_THRESHOLD) {
+        throw new RequestError(
+          400, 'inconsistent-samples',
+          'The face samples are inconsistent. A new supervised capture is required.',
+        );
+      }
+      sums[i] += d;
+      sums[j] += d;
+    }
+  }
+
+  let selectedIndex = 0;
+  for (let i = 1; i < sums.length; i += 1) {
+    if (sums[i] < sums[selectedIndex]) selectedIndex = i;
+  }
+  // Medoid: use a real captured sample, compatible with FLOAT8[] storage.
+  // This consistency check is not a liveness or identity decision.
+  return [...samples[selectedIndex].descriptor];
+}
+
+function readOperation(body: RecordValue): EnrollmentOperation {
+  const studentId = uuid(body.studentId);
+
+  switch (body.action) {
+    case 'begin-enrollment': {
+      exactFields(body, ['action', 'studentId']);
+      return {
+        action: body.action,
+        studentId,
+        enrollmentId: randomUUID(),
+        challenge: proposal(),
+      };
+    }
+
+    case 'issue-enrollment-challenge': {
+      exactFields(body, ['action', 'studentId', 'enrollmentId', 'sampleNumber', 'previousChallengeId']);
+      if (typeof body.sampleNumber !== 'number' ||
+          !Number.isInteger(body.sampleNumber) ||
+          body.sampleNumber < 1 || body.sampleNumber > SAMPLE_COUNT) {
+        throw invalidRequest();
+      }
+      return {
+        action: body.action,
+        studentId,
+        enrollmentId: uuid(body.enrollmentId),
+        sampleNumber: body.sampleNumber,
+        previousChallengeId: uuid(body.previousChallengeId),
+        challenge: proposal(),
+      };
+    }
+
+    case 'submit-enrollment': {
+      exactFields(body, ['action', 'studentId', 'enrollmentId', 'samples']);
+      const enrollmentId = uuid(body.enrollmentId);
+      if (!Array.isArray(body.samples) || body.samples.length !== SAMPLE_COUNT) {
+        throw invalidRequest('Three capture samples are required.');
+      }
+
+      const samples: CaptureSample[] = [];
+      try {
+        for (const sample of body.samples) samples.push(readSample(sample));
+        if (new Set(samples.map((sample) => sample.challengeId)).size !== SAMPLE_COUNT) {
+          throw invalidRequest('Duplicate capture challenges are not accepted.');
+        }
+        const selected = selectTemplate(samples);
+
+        return {
+          action: body.action,
+          studentId,
+          enrollmentId,
+          // Store no raw sample set. DB independently verifies the exact
+          // server-issued challenge IDs, order, plans, scope and expiry.
+          samples: samples.map(({ challengeId, completedChallenges, durationMs }) => ({
+            challengeId,
+            completedChallenges,
+            durationMs,
+          })),
+          faceDescriptor: selected,
+          modelVersion: MODEL_VERSION,
+          consistencyThreshold: CONSISTENCY_THRESHOLD,
+        };
+      } finally {
+        for (const sample of samples) sample.descriptor.fill(0);
+      }
+    }
+
+    case 'enrollment-status':
+    case 'cancel-enrollment': {
+      exactFields(body, ['action', 'studentId', 'enrollmentId']);
+      return {
+        action: body.action,
+        studentId,
+        enrollmentId: uuid(body.enrollmentId),
+      };
+    }
+
+    case 'find-enrollment': {
+      exactFields(body, ['action', 'studentId']);
+      // Future authenticated dashboard/status recovery; no gallery or list.
+      return { action: body.action, studentId };
+    }
+
+    case 'review-enrollment': {
+      const enrollmentId = uuid(body.enrollmentId);
+      if (body.decision === 'reject') {
+        exactFields(body, ['action', 'studentId', 'enrollmentId', 'decision']);
+        return { action: body.action, studentId, enrollmentId, decision: 'reject' };
+      }
+
+      if (body.decision === 'approve') {
+        exactFields(body, ['action', 'studentId', 'enrollmentId', 'decision', 'attestation']);
+        if (!isRecord(body.attestation)) throw invalidRequest();
+        exactFields(body.attestation, [
+          'inPersonIdentityConfirmed', 'supervisedCaptureConfirmed', 'consentConfirmed',
+        ]);
+        if (body.attestation.inPersonIdentityConfirmed !== true ||
+            body.attestation.supervisedCaptureConfirmed !== true ||
+            body.attestation.consentConfirmed !== true) {
+          throw new RequestError(403, 'review-required', 'Authorized in-person review is required.');
+        }
+        // The RPC still enforces reviewer authority AND independently
+        // recorded supervision and consent. A boolean is never permission.
+        return {
+          action: body.action,
+          studentId,
+          enrollmentId,
+          decision: 'approve',
+          attestation: {
+            inPersonIdentityConfirmed: true,
+            supervisedCaptureConfirmed: true,
+            consentConfirmed: true,
+          },
+        };
+      }
+      throw invalidRequest();
+    }
+
+    default:
+      throw invalidRequest('Unsupported enrollment action.');
+  }
+}
+
+function isStatus(value: unknown): value is EnrollmentStatus {
+  return value === 'registered' || value === 'pending-review' ||
+    value === 'rejected' || value === 'expired' || value === 'cancelled';
+}
+
+function databaseRejection(code: unknown): RequestError {
+  if (typeof code === 'string' && Object.prototype.hasOwnProperty.call(ERROR_MAP, code)) {
+    const [status, message] = ERROR_MAP[code as keyof typeof ERROR_MAP];
+    return new RequestError(status, code, message);
+  }
+  return unavailable();
+}
+
+/** Only emit the whitelisted receipt/challenge fields, not raw RPC data. */
+function readDatabaseResult(data: unknown, operation: EnrollmentOperation): RecordValue {
+  if (!isRecord(data)) throw unavailable();
+  if (data.ok === false) throw databaseRejection(data.errorCode);
+
+  if (data.ok !== true || !isUuid(data.studentId) ||
+      data.studentId.toLowerCase() !== operation.studentId ||
+      !isUuid(data.enrollmentId) ||
+      ('enrollmentId' in operation &&
+        data.enrollmentId.toLowerCase() !== operation.enrollmentId)) {
+    throw unavailable();
+  }
+
+  const identity = {
+    studentId: operation.studentId,
+    enrollmentId: data.enrollmentId.toLowerCase(),
+  };
+
+  if (operation.action === 'begin-enrollment' ||
+      operation.action === 'issue-enrollment-challenge') {
+    const number = operation.action === 'begin-enrollment' ? 1 : operation.sampleNumber;
+    const challenge = data.challenge;
+    const now = Date.now();
+    if (data.sampleNumber !== number || !isRecord(challenge) ||
+        challenge.id !== operation.challenge.id ||
+        !validPlan(challenge.challenges) ||
+        !samePlan(challenge.challenges, operation.challenge.challenges) ||
+        typeof challenge.expiresAt !== 'number' ||
+        !Number.isSafeInteger(challenge.expiresAt) || challenge.expiresAt <= now ||
+        challenge.expiresAt > now + CHALLENGE_TTL_SECONDS * 1000 + 5_000) {
+      throw unavailable();
+    }
+    return {
+      ...identity,
+      sampleNumber: number,
+      challenge: {
+        id: operation.challenge.id,
+        challenges: [...operation.challenge.challenges],
+        expiresAt: challenge.expiresAt,
+      },
+    };
+  }
+
+  if (!isStatus(data.status)) throw unavailable();
+  // No auto-approval from a client submission. Only a reviewed/committed
+  // enrollment may ever have a "registered" receipt from status/review.
+  if (operation.action === 'submit-enrollment' && data.status !== 'pending-review') {
+    throw unavailable();
+  }
+  if (operation.action === 'cancel-enrollment' && data.status !== 'cancelled') {
+    throw unavailable();
+  }
+  if (operation.action === 'review-enrollment' &&
+      data.status !== (operation.decision === 'approve' ? 'registered' : 'rejected')) {
+    throw unavailable();
+  }
+
+  return { ...identity, status: data.status };
+}
+
+function setResponseHeaders(res: VercelResponse): void {
+  res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Vary', 'Origin, Cookie');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+}
+
+function sendError(res: VercelResponse, error: unknown): void {
+  const safe = error instanceof RequestError ? error : unavailable();
+  if (safe.status === 429) res.setHeader('Retry-After', '60');
+  res.status(safe.status).json({ error: safe.message, code: safe.code });
+}
+
+function clearTemplate(operation: EnrollmentOperation | null, body: RecordValue | null): void {
+  // Best effort only; JavaScript cannot guarantee erasure of copies created
+  // by JSON serialization, by the HTTP runtime or by the database client.
+  if (operation?.action === 'submit-enrollment') operation.faceDescriptor.fill(0);
+  if (body && Array.isArray(body.samples)) {
+    for (const item of body.samples) {
+      if (isRecord(item) && Array.isArray(item.descriptor)) item.descriptor.fill(0);
+    }
+  }
+}
+
+export default async function handler(
+  req: VercelRequest,
+  res: VercelResponse,
+): Promise<void> {
+  setResponseHeaders(res);
+
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    res.status(405).json({ error: 'Method not allowed.', code: 'method-not-allowed' });
+    return;
+  }
+
+  let operation: EnrollmentOperation | null = null;
+  let body: RecordValue | null = null;
+
+  try {
+    checkRequestOrigin(req);
+
+    // Fail closed until migration, private grants, consent, authenticated
+    // session issuer and supervised approval workflow are tested.
+    if (process.env.PSS_FACE_ENABLED !== 'true') throw unavailable();
+
+    const digest = sessionHash(req);
+    body = readBody(req);
+    operation = readOperation(body);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), DATABASE_TIMEOUT_MS);
+
+    try {
+      const { data, error } = await database()
+        .rpc(DATABASE_FUNCTION, {
+          p_session_hash: digest,
+          p_operation: operation,
+        })
+        .abortSignal(controller.signal);
+
+      if (error || controller.signal.aborted) {
+        // Never return/log SQL error text, session tokens or face templates.
+        // An uncertain commit is resolved through enrollment-status, not by
+        // automatically repeating a potentially committed write.
+        throw unavailable();
+      }
+      const receipt = readDatabaseResult(data, operation);
+      res.status(200).json(receipt);
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (error) {
+    sendError(res, error);
+  } finally {
+    clearTemplate(operation, body);
+  }
+}
