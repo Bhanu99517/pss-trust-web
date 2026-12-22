@@ -1,5 +1,7 @@
 /**
- * PSS TRUST — consolidated server-only authentication and OTP handler.
+ * PSS TRUST — staging-pinned server-only authentication and OTP handler.
+ * This revision refuses the production origin and database. It must be
+ * reviewed again before any future production cutover.
  * Save as api/otp.ts. POST /api/otp or POST /api/auth (via Vercel rewrite).
  *
  * FREE-PLAN ROUTE CUTOVER (one atomic deployment after staging):
@@ -41,10 +43,13 @@
  *
  * ENVIRONMENT (server side; do NOT prefix secrets with VITE_):
  *   PSS_AUTH_ENABLED=false             until the above are ready/tested
- *   PSS_FACE_APP_ORIGIN=https://pss-trust.vercel.app
- *   SUPABASE_URL                       or existing VITE_SUPABASE_URL
- *   SUPABASE_SERVICE_ROLE_KEY
- *   SUPABASE_ANON_KEY                  or existing VITE_SUPABASE_ANON_KEY
+ *   PSS_FACE_APP_ORIGIN                 exact separate HTTPS staging *.vercel.app origin
+ *   SUPABASE_URL=https://jlphusmospcbvjqmxlnp.supabase.co
+ *   SUPABASE_SERVICE_ROLE_KEY           staging service_role JWT or secret key
+ *   SUPABASE_ANON_KEY                   staging anon JWT or publishable key
+ *   No VITE_* fallback for either the database URL or the keys.
+ *   Never reuse production credentials on staging. Leave ALL feature flags
+ *   false until the remaining APIs and separate staging deployment are ready.
  *   PSS_AUTH_OTP_SECRET                random canonical 32-byte base64url
  *   SMTP_HOST=smtp.gmail.com
  *   SMTP_PORT=587                      587 (STARTTLS) or 465 (TLS)
@@ -146,7 +151,9 @@ import nodemailer, { type Transporter } from 'nodemailer';
 import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
 import { isIP } from 'node:net';
 
-const APP_ORIGIN = 'https://pss-trust.vercel.app';
+const PRODUCTION_ORIGIN = 'https://pss-trust.vercel.app';
+const STAGING_PROJECT_REF = 'jlphusmospcbvjqmxlnp';
+const STAGING_SUPABASE_ORIGIN = `https://${STAGING_PROJECT_REF}.supabase.co`;
 const OTP_COOKIE = '__Host-pss-otp';
 const SESSION_COOKIE = '__Host-pss-session';
 const DB_FUNCTION = 'pss_auth_action';
@@ -209,7 +216,6 @@ class AuthRequestError extends Error {
   }
 }
 
-let serviceClient: SupabaseClient | null = null;
 let mailer: Transporter | null = null;
 
 function unavailable(): AuthRequestError {
@@ -266,10 +272,16 @@ function emailOrThrow(value: unknown): string {
 }
 
 function trustedOrigin(): string {
+  const raw = process.env.PSS_FACE_APP_ORIGIN;
+  if (!raw) throw unavailable();
   try {
-    const url = new URL(process.env.PSS_FACE_APP_ORIGIN ?? APP_ORIGIN);
-    if (url.protocol !== 'https:' || url.username || url.password ||
-        url.pathname !== '/' || url.search || url.hash) throw unavailable();
+    const url = new URL(raw);
+    // Match the UI's exact staging-origin configuration. No production
+    // default, custom port, credentials, path, query or fragment.
+    if (url.protocol !== 'https:' ||
+        !url.hostname.endsWith('.vercel.app') ||
+        url.port !== '' || url.origin !== raw ||
+        url.origin === PRODUCTION_ORIGIN) throw unavailable();
     return url.origin;
   } catch {
     throw unavailable();
@@ -277,7 +289,11 @@ function trustedOrigin(): string {
 }
 
 function assertSameOrigin(req: VercelRequest): void {
-  if (header(req, 'origin') !== trustedOrigin()) {
+  const origin = trustedOrigin();
+  // Vercel supplies Host for the actual domain accessed. Check that as
+  // well as the browser Origin; Origin alone is not a deployment guard.
+  if (header(req, 'origin') !== origin ||
+      header(req, 'host') !== new URL(origin).host) {
     throw new AuthRequestError(403, 'forbidden-origin', 'This request is not authorized.');
   }
   const site = header(req, 'sec-fetch-site');
@@ -368,33 +384,68 @@ function readRequest(req: VercelRequest): AuthAction {
   }
 }
 
+// Deliberately pin this staging release to the independently created
+// staging Supabase project. Never resolve a browser VITE_* fallback.
 function supabaseUrl(): string {
-  const raw = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
-  if (!raw) throw unavailable();
+  const raw = process.env.SUPABASE_URL;
+  if (raw !== STAGING_SUPABASE_ORIGIN &&
+      raw !== STAGING_SUPABASE_ORIGIN + '/') throw unavailable();
+  return STAGING_SUPABASE_ORIGIN;
+}
+
+function keyMatchesConfig(key: string, role: 'anon' | 'service_role'): boolean {
+  if (!key || key.length > 16384) return false;
+  const prefix = role === 'anon' ? 'sb_publishable_' : 'sb_secret_';
+  // New keys are opaque; the pinned project must validate them at runtime.
+  if (key.startsWith(prefix)) return /^[A-Za-z0-9_-]+$/.test(key.slice(prefix.length));
+  // For legacy JWT keys, reject an obviously wrong project or role before
+  // transmitting it. This is only a configuration sanity check, NOT JWT
+  // verification or user authentication. Supabase verifies the signature.
+  const parts = key.split('.');
+  if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
   try {
-    const url = new URL(raw);
-    if (url.protocol !== 'https:' || url.username || url.password) throw unavailable();
-    return url.toString();
+    const claims: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return isRecord(claims) && claims.ref === STAGING_PROJECT_REF && claims.role === role;
   } catch {
-    throw unavailable();
+    return false;
   }
 }
 
+function stagingKeys(): { serviceKey: string; publicKey: string } {
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const publicKey = process.env.SUPABASE_ANON_KEY;
+  if (!serviceKey || !publicKey || serviceKey === publicKey ||
+      !keyMatchesConfig(serviceKey, 'service_role') ||
+      !keyMatchesConfig(publicKey, 'anon')) throw unavailable();
+  return { serviceKey, publicKey };
+}
+
+function assertStagingDatabase(): void {
+  supabaseUrl();
+  stagingKeys();
+}
+
 function timedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const rawUrl = typeof input === 'string' ? input :
+    input instanceof URL ? input.href : input.url;
+  const url = new URL(rawUrl);
+  // Never follow redirects or send Supabase credentials/passwords to
+  // another origin, even if a downstream library constructs a different URL.
+  if (url.origin !== supabaseUrl() || url.username || url.password) throw unavailable();
   const deadline = AbortSignal.timeout(AUTH_TIMEOUT_MS);
   const signal = init?.signal
     ? AbortSignal.any([init.signal, deadline])
     : deadline;
-  return fetch(input, { ...init, signal });
+  return fetch(input, { ...init, signal, redirect: 'error' });
 }
 
 function database(): SupabaseClient {
-  if (serviceClient) return serviceClient;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const publicKey = process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
-  if (!key || (publicKey && key === publicKey)) throw unavailable();
+  const url = supabaseUrl();
+  const { serviceKey } = stagingKeys();
   try {
-    serviceClient = createClient(supabaseUrl(), key, {
+    // Create a server-only client with the currently validated staging
+    // credentials. Never reuse a client created with another environment.
+    return createClient(url, serviceKey, {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
@@ -402,7 +453,6 @@ function database(): SupabaseClient {
       },
       global: { fetch: timedFetch },
     });
-    return serviceClient;
   } catch {
     throw unavailable();
   }
@@ -589,9 +639,8 @@ async function deliverCode(recipient: string, otp: string): Promise<void> {
 
 /** Verify credentials against Supabase Auth, using a separate public client. */
 async function verifiedStaffSubject(email: string, password: string): Promise<string> {
-  const key = process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
-  if (!key || key === process.env.SUPABASE_SERVICE_ROLE_KEY) throw unavailable();
-  const client = createClient(supabaseUrl(), key, {
+  const { publicKey } = stagingKeys();
+  const client = createClient(supabaseUrl(), publicKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -904,9 +953,13 @@ export default async function handler(
   try {
     assertSameOrigin(req);
     action = readRequest(req);
+    // Applies to every modern action, including session and logout. A bad
+    // configuration must never access any other database, even to revoke.
+    assertStagingDatabase();
 
     // Fail closed while the SQL migration and UI cutover are incomplete.
-    // Logout remains available to revoke existing cookies even when disabled.
+    // Logout can still revoke staging cookies when auth is disabled, but
+    // only if the verified staging configuration is valid.
     if (process.env.PSS_AUTH_ENABLED !== 'true' && action.action !== 'logout') {
       throw unavailable();
     }
@@ -948,3 +1001,4 @@ export default async function handler(
     if (action?.action === 'verify-login-otp') action.otp = '';
   }
 }
+
