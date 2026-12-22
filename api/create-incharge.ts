@@ -1,29 +1,28 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { createClient } from '@supabase/supabase-js';
+/**
+ * PSS Trust — retired legacy staff account-creation endpoint.
+ * Replace api/create-incharge.ts in full.
+ *
+ * This route deliberately creates no accounts, accepts no credentials,
+ * sends no invitations, and performs no database operations.
+ * It is retired for every method, independent of feature flags.
+ *
+ * A future replacement must use verified, explicitly authorized staff
+ * provisioning, independently verified account identity and audited grants.
+ * Never restore the old unrestricted service-role account-creation handler.
+ */
+import type { VercelResponse } from '@vercel/node';
 
-const supabaseAdmin = createClient(
-  process.env.VITE_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { autoRefreshToken: false, persistSession: false } }
-);
+export default function handler(_req: unknown, res: VercelResponse): void {
+  res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-
-  const { email, password, fullName, branch } = req.body;
-
-  const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
-    email, password, email_confirm: true,
-    user_metadata: { full_name: fullName, role: 'incharge', branch }
+  res.status(410).json({
+    success: false,
+    code: 'legacy-endpoint-retired',
+    error: 'This staff-account creation endpoint is retired. Contact an authorized PSS Trust administrator.',
   });
-
-  if (authError) return res.status(500).json({ success: false, error: authError.message });
-
-  const { error: dbError } = await supabaseAdmin
-    .from('incharges')
-    .insert([{ id: authData.user.id, email, full_name: fullName, branch }]);
-
-  if (dbError) return res.status(500).json({ success: false, error: dbError.message });
-
-  return res.json({ success: true });
 }
