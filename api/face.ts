@@ -1,5 +1,8 @@
 /**
- * PSS Trust — server-only face enrollment API.
+ * PSS Trust — staging-pinned server-only face enrollment API.
+ * This revision rejects the original production project and origin.
+ * Do not enable face enrollment pending separate security, privacy,
+ * consent and supervised workflow review. Review again before launch.
  *
  * Save at: api/face.ts
  * Route: POST /api/face
@@ -9,10 +12,14 @@
  * No browser-to-biometric-table writes. No public photos. No paid face API.
  *
  * SERVER ENVIRONMENT (Vercel; never put the secret in a VITE_ variable):
- *   SUPABASE_URL (or existing VITE_SUPABASE_URL)
- *   SUPABASE_SERVICE_ROLE_KEY
- *   PSS_FACE_APP_ORIGIN=https://pss-trust.vercel.app
- *   PSS_FACE_ENABLED=true  (ONLY after migration and authentication tests)
+ *   SUPABASE_URL=https://jlphusmospcbvjqmxlnp.supabase.co
+ *   SUPABASE_SERVICE_ROLE_KEY (staging service_role JWT or secret key)
+ *   SUPABASE_ANON_KEY (staging anon JWT or publishable key)
+ *   PSS_FACE_APP_ORIGIN (exact separate HTTPS staging *.vercel.app origin)
+ *   PSS_AUTH_ENABLED=false (until authenticated staging cutover is tested)
+ *   PSS_FACE_ENABLED=false (until a separately approved face-enrollment pilot)
+ *   Never reuse production credentials or real student biometrics for staging.
+ *   No VITE_* fallback.
  *
  * AUTH CONTRACT:
  * A separate, repaired authentication/onboarding flow must issue a random
@@ -83,7 +90,9 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 
 const SESSION_COOKIE = '__Host-pss-session';
-const DEFAULT_APP_ORIGIN = 'https://pss-trust.vercel.app';
+const PRODUCTION_ORIGIN = 'https://pss-trust.vercel.app';
+const STAGING_PROJECT_REF = 'jlphusmospcbvjqmxlnp';
+const STAGING_SUPABASE_ORIGIN = `https://${STAGING_PROJECT_REF}.supabase.co`;
 const DATABASE_FUNCTION = 'pss_face_enrollment';
 const SAMPLE_COUNT = 3;
 const DESCRIPTOR_LENGTH = 128;
@@ -190,8 +199,6 @@ class RequestError extends Error {
   }
 }
 
-let serverClient: SupabaseClient | null = null;
-
 function unavailable(): RequestError {
   return new RequestError(503, 'service-unavailable', 'The face enrollment service is not available yet.');
 }
@@ -200,29 +207,75 @@ function invalidRequest(message = 'Invalid enrollment request.'): RequestError {
   return new RequestError(400, 'invalid-request', message);
 }
 
-function database(): SupabaseClient {
-  if (serverClient) return serverClient;
+// Deliberately pin this staging release to the independently created
+// staging Supabase project. Never resolve a browser VITE_* fallback.
+function supabaseUrl(): string {
+  const raw = process.env.SUPABASE_URL;
+  if (raw !== STAGING_SUPABASE_ORIGIN &&
+      raw !== STAGING_SUPABASE_ORIGIN + '/') throw unavailable();
+  return STAGING_SUPABASE_ORIGIN;
+}
 
-  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
-  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !secret || secret === process.env.VITE_SUPABASE_ANON_KEY) {
-    throw unavailable();
-  }
-
+function keyMatchesConfig(key: string, role: 'anon' | 'service_role'): boolean {
+  if (!key || key.length > 16384) return false;
+  const prefix = role === 'anon' ? 'sb_publishable_' : 'sb_secret_';
+  // New keys are opaque; the pinned project must validate them at runtime.
+  if (key.startsWith(prefix)) return /^[A-Za-z0-9_-]+$/.test(key.slice(prefix.length));
+  // For legacy JWT keys, reject an obviously wrong project or role before
+  // transmitting it. This is only a configuration sanity check, NOT JWT
+  // verification or user authentication. Supabase verifies the signature.
+  const parts = key.split('.');
+  if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
   try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
-      throw unavailable();
-    }
-    // Separate service-role client. Never attach a user access token to it.
-    serverClient = createClient(url, secret, {
+    const claims: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return isRecord(claims) && claims.ref === STAGING_PROJECT_REF && claims.role === role;
+  } catch {
+    return false;
+  }
+}
+
+function stagingKeys(): { serviceKey: string; publicKey: string } {
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const publicKey = process.env.SUPABASE_ANON_KEY;
+  if (!serviceKey || !publicKey || serviceKey === publicKey ||
+      !keyMatchesConfig(serviceKey, 'service_role') ||
+      !keyMatchesConfig(publicKey, 'anon')) throw unavailable();
+  return { serviceKey, publicKey };
+}
+
+function assertStagingDatabase(): void {
+  supabaseUrl();
+  stagingKeys();
+}
+
+function timedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const rawUrl = typeof input === 'string' ? input :
+    input instanceof URL ? input.href : input.url;
+  const url = new URL(rawUrl);
+  // Never follow redirects or send Supabase credentials/passwords to
+  // another origin, even if a downstream library constructs a different URL.
+  if (url.origin !== supabaseUrl() || url.username || url.password) throw unavailable();
+  const deadline = AbortSignal.timeout(DATABASE_TIMEOUT_MS);
+  const signal = init?.signal
+    ? AbortSignal.any([init.signal, deadline])
+    : deadline;
+  return fetch(input, { ...init, signal, redirect: 'error' });
+}
+
+function database(): SupabaseClient {
+  const url = supabaseUrl();
+  const { serviceKey } = stagingKeys();
+  try {
+    // Create a server-only client with the currently validated staging
+    // credentials. Never reuse a client created with another environment.
+    return createClient(url, serviceKey, {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
         detectSessionInUrl: false,
       },
+      global: { fetch: timedFetch },
     });
-    return serverClient;
   } catch {
     throw unavailable();
   }
@@ -251,11 +304,16 @@ function header(req: VercelRequest, name: string): string | undefined {
 }
 
 function trustedOrigin(): string {
-  const raw = process.env.PSS_FACE_APP_ORIGIN ?? DEFAULT_APP_ORIGIN;
+  const raw = process.env.PSS_FACE_APP_ORIGIN;
+  if (!raw) throw unavailable();
   try {
     const url = new URL(raw);
-    if (url.protocol !== 'https:' || url.username || url.password ||
-        url.pathname !== '/' || url.search || url.hash) throw unavailable();
+    // Match the UI's exact staging-origin configuration. No production
+    // default, custom port, credentials, path, query or fragment.
+    if (url.protocol !== 'https:' ||
+        !url.hostname.endsWith('.vercel.app') ||
+        url.port !== '' || url.origin !== raw ||
+        url.origin === PRODUCTION_ORIGIN) throw unavailable();
     return url.origin;
   } catch {
     throw unavailable();
@@ -263,13 +321,15 @@ function trustedOrigin(): string {
 }
 
 function checkRequestOrigin(req: VercelRequest): void {
-  // Fetch POST supplies Origin. Require an exact configured origin, not a
-  // caller-controlled Host/X-Forwarded-Host header or wildcard domain.
-  if (header(req, 'origin') !== trustedOrigin()) {
+  const origin = trustedOrigin();
+  // Vercel supplies Host for the actual domain accessed. Check that as
+  // well as the browser Origin; Origin alone is not a deployment guard.
+  if (header(req, 'origin') !== origin ||
+      header(req, 'host') !== new URL(origin).host) {
     throw new RequestError(403, 'forbidden-origin', 'The request origin is not authorized.');
   }
-  const fetchSite = header(req, 'sec-fetch-site');
-  if (fetchSite !== undefined && fetchSite !== 'same-origin') {
+  const site = header(req, 'sec-fetch-site');
+  if (site !== undefined && site !== 'same-origin') {
     throw new RequestError(403, 'forbidden-origin', 'The request origin is not authorized.');
   }
 }
@@ -709,10 +769,12 @@ export default async function handler(
 
   try {
     checkRequestOrigin(req);
+    assertStagingDatabase();
 
     // Fail closed until migration, private grants, consent, authenticated
     // session issuer and supervised approval workflow are tested.
-    if (process.env.PSS_FACE_ENABLED !== 'true') throw unavailable();
+    if (process.env.PSS_AUTH_ENABLED !== 'true' ||
+        process.env.PSS_FACE_ENABLED !== 'true') throw unavailable();
 
     const digest = sessionHash(req);
     body = readBody(req);
@@ -746,3 +808,4 @@ export default async function handler(
     clearTemplate(operation, body);
   }
 }
+
