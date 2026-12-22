@@ -1,6 +1,29 @@
 /**
- * PSS TRUST — consolidated, server-only authentication handler.
- * Save as api/auth.ts; use POST /api/auth with a JSON action.
+ * PSS TRUST — consolidated server-only authentication and OTP handler.
+ * Save as api/otp.ts. POST /api/otp or POST /api/auth (via Vercel rewrite).
+ *
+ * FREE-PLAN ROUTE CUTOVER (one atomic deployment after staging):
+ *   - Preserve /api/auth using an exact rewrite to /api/otp.
+ *   - Retire /api/send-login-otp, /api/verify-login-otp,
+ *     /api/send-signup-otp, /api/verify-signup-otp,
+ *     /api/get-signup-code and /api/generate-signup-code.
+ *     Rewrite each exact legacy path to /api/otp?pss_retired_otp=1.
+ *   - Remove those six source files and api/auth.ts from api/ in the SAME
+ *     commit as the routing cutover. Do not deploy duplicate handlers.
+ *   - The old format is intentionally disabled: the legacy routes returned
+ *     unbound OTP success or exposed a reusable signup code. They are not
+ *     replaced with an insecure fallback. This endpoint uses the current
+ *     verified-account, pending-cookie and private RPC authentication model.
+ *   - Existing modern callers continue using /api/auth without modification.
+ *     Password change, staff-assisted onboarding and legacy dashboards must
+ *     remain paused until separately migrated. Retire matching server.ts
+ *     development routes too before using that server with sensitive data.
+ *   - /api/application-otp is unrelated and is not implemented here.
+ *     Do not activate the old fee application flow pending its own security
+ *     migration. Keep the existing feature flags false until staging tests.
+ *
+ * This file incorporates the complete existing api/auth.ts implementation;
+ * it does not import another deployable API file.
  *
  * Uses the project's existing Supabase Auth, Nodemailer and Vercel runtime.
  * No passwords, OTPs, Supabase access/refresh tokens or application session
@@ -13,8 +36,8 @@
  *   3. Independently provision trusted account mappings and branch grants.
  *   4. Replace AdminLogin.tsx, AdminOtp.tsx, App.tsx, student onboarding,
  *      dashboards/data APIs and the insecure local server.ts auth routes.
- *   5. Remove the six legacy login/signup-code handlers after callers have
- *      migrated. Never keep insecure alternative routes available.
+ *   5. Apply the route cutover above and verify retired endpoints reject
+ *      requests without issuing a code, creating an account or a session.
  *
  * ENVIRONMENT (server side; do NOT prefix secrets with VITE_):
  *   PSS_AUTH_ENABLED=false             until the above are ready/tested
@@ -812,6 +835,48 @@ async function logout(req: VercelRequest, res: VercelResponse): Promise<void> {
   res.status(200).json({ success: true });
 }
 
+/**
+ * Retire legacy endpoints without inspecting credentials or reading the DB.
+ * The query marker can ONLY deny access; it is never an authorization input.
+ * Raw pathname detection is a second fail-closed check, since rewritten
+ * requests may expose the original or destination URL to the handler.
+ */
+const RETIRED_OTP_PATHS = new Set([
+  '/api/send-login-otp',
+  '/api/verify-login-otp',
+  '/api/send-signup-otp',
+  '/api/verify-signup-otp',
+  '/api/get-signup-code',
+  '/api/generate-signup-code',
+]);
+
+const RETIRED_MARKER = 'pss_retired_otp';
+
+function isRetiredOtpRequest(req: VercelRequest): boolean {
+  if (req.query &&
+      Object.prototype.hasOwnProperty.call(req.query, RETIRED_MARKER)) {
+    return true;
+  }
+
+  if (typeof req.url !== 'string') return false;
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    const path = url.pathname.replace(/\/+$/, '');
+    return url.searchParams.has(RETIRED_MARKER) || RETIRED_OTP_PATHS.has(path);
+  } catch {
+    // An invalid request URL is not safe to route as an auth operation.
+    return true;
+  }
+}
+
+function sendRetiredOtpResponse(res: VercelResponse): void {
+  res.status(410).json({
+    success: false,
+    error: 'This legacy verification endpoint is retired. Use the current PSS Trust sign-in page or contact authorized PSS Trust staff.',
+    code: 'legacy-otp-retired',
+  });
+}
+
 function sendError(res: VercelResponse, cause: unknown): void {
   const err = cause instanceof AuthRequestError ? cause : unavailable();
   if (err.status === 429) res.setHeader('Retry-After', String(COOLDOWN_SECONDS));
@@ -822,6 +887,12 @@ export default async function handler(
   req: VercelRequest, res: VercelResponse,
 ): Promise<void> {
   setHeaders(res);
+
+  // Never execute legacy OTP code or touch the database for retired routes.
+  if (isRetiredOtpRequest(req)) {
+    sendRetiredOtpResponse(res);
+    return;
+  }
 
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
