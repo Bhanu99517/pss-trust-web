@@ -381,10 +381,14 @@ function readStudent(value: unknown): Student {
 }
 
 function readRosterStudent(value: unknown): RosterStudent {
-  if (!isRecord(value) || (value.todayStatus !== null && !isStatus(value.todayStatus))) {
-    throw unavailable();
+  if (!isRecord(value)) throw unavailable();
+
+  const status = value.todayStatus;
+  if (status === null) {
+    return { ...readStudent(value), todayStatus: null };
   }
-  return { ...readStudent(value), todayStatus: value.todayStatus };
+  if (!isStatus(status)) throw unavailable();
+  return { ...readStudent(value), todayStatus: status };
 }
 
 function readBranch(value: unknown): Branch {
@@ -431,8 +435,14 @@ function readReceipt(result: unknown, operation: Operation): Receipt {
     case 'staff-roster': {
       const todayDate = receiptDate(result.todayDate);
       if (result.branchName !== operation.branchName ||
-          !Array.isArray(result.students) || result.students.length > operation.limit ||
-          (result.nextCursor !== null && !isUuid(result.nextCursor))) throw unavailable();
+          !Array.isArray(result.students) || result.students.length > operation.limit) throw unavailable();
+
+      const cursor = result.nextCursor;
+      let nextCursor: string | null = null;
+      if (cursor !== null) {
+        if (!isUuid(cursor)) throw unavailable();
+        nextCursor = cursor.toLowerCase();
+      }
 
       const students = result.students.map(readRosterStudent);
       let previous = operation.afterStudentId;
@@ -441,7 +451,6 @@ function readReceipt(result: unknown, operation: Operation): Receipt {
             (previous !== null && student.studentId <= previous)) throw unavailable();
         previous = student.studentId;
       }
-      const nextCursor = result.nextCursor === null ? null : result.nextCursor.toLowerCase();
       if (nextCursor !== null &&
           (students.length !== operation.limit || nextCursor !== students[students.length - 1].studentId)) {
         throw unavailable();
