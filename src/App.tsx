@@ -1,6 +1,9 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
+ * PSS Trust staged portal cutover. Production remains in maintenance for
+ * protected routes; do not activate staging until all server configuration
+ * and test accounts are verified independently. Public pages are preserved.
  */
 
 import React, { useState, useEffect, Suspense, lazy } from 'react';
@@ -105,17 +108,13 @@ class ErrorBoundary extends React.Component<
 }
 
 const Signup = lazyWithRetry(() => import('./components/Signup'));
-const FaceRegistration = lazyWithRetry(() => import('./components/FaceRegistration'));
 const Attendance = lazyWithRetry(() => import('./components/Attendance'));
 const AdminLogin = lazyWithRetry(() => import('./components/AdminLogin'));
 const AdminOtp = lazyWithRetry(() => import('./components/AdminOtp'));
 const ChairmanDashboard = lazyWithRetry(() => import('./components/ChairmanDashboard'));
 const SuperInchargeDashboard = lazyWithRetry(() => import('./components/SuperInchargeDashboard'));
 const InchargeDashboard = lazyWithRetry(() => import('./components/InchargeDashboard'));
-const FeeApplication = lazyWithRetry(() => import('./components/FeeApplication'));
-const CheckStatus = lazyWithRetry(() => import('./components/CheckStatus'));
 const StudentAttendance = lazyWithRetry(() => import('./components/StudentAttendance'));
-const ChangePassword = lazyWithRetry(() => import('./components/ChangePassword'));
 
 const About = lazyWithRetry(() => import('./pages/About'));
 const Impact = lazyWithRetry(() => import('./pages/Impact'));
@@ -868,21 +867,28 @@ const STAFF_HOME: Record<StaffRole, string> = {
   branch_incharge: '/incharge-dashboard',
 };
 
-// UI readiness flags, NOT authorization flags. Only add routes here after the
-// corresponding implementation is migrated and audited. There is no fallback
-// to the old Supabase browser auth or publicly trusted signup codes.
-const MIGRATED_PORTAL_ROUTES: ReadonlySet<string> = new Set([
-  '/face-registration',
-  // /signup (approved student OTP / staff-assisted onboarding)
-  // /chairman-dashboard
-  // /super-incharge-dashboard
-  // /incharge-dashboard
-  // /change-password
-  // /daily-attendance
-  // /student-attendance
-  // /fee-application
-  // /check-status
-]);
+// Staging UI readiness only; never an authorization or database-target check.
+// Set these two public VITE_* values only for a separate staging deployment
+// after its server-side Supabase target and feature flags have been verified.
+// Never set a password, API secret or service-role key in a VITE_* variable.
+function isStagingPortalEnabled(
+  enabled: unknown,
+  configuredOrigin: unknown,
+  actualOrigin: string,
+): boolean {
+  if (enabled !== 'true' || typeof configuredOrigin !== 'string') return false;
+  try {
+    const url = new URL(configuredOrigin);
+    return url.protocol === 'https:' &&
+      url.hostname.endsWith('.vercel.app') &&
+      url.port === '' &&
+      url.origin === configuredOrigin &&
+      url.origin === actualOrigin &&
+      url.hostname !== new URL(SITE_URL).hostname;
+  } catch {
+    return false;
+  }
+}
 
 const SESSION_REFRESH_INTERVAL_MS = 60_000;
 const AUTH_REQUEST_TIMEOUT_MS = 20_000;
@@ -1138,6 +1144,9 @@ function SessionGate({
     return (
       <PortalMessage title="Sign-in required" message="Please sign in with an independently approved PSS Trust account.">
         <Link className={PORTAL_BUTTON} to={loginPath}>{loginPath === '/signup' ? 'Student sign-in' : 'Admin Login'}</Link>
+        {loginPath === '/signup' && roles.some(isStaffRole) && (
+          <Link className={PORTAL_BUTTON} to="/admin-login">Staff sign-in</Link>
+        )}
       </PortalMessage>
     );
   }
@@ -1160,16 +1169,36 @@ function SessionGate({
   return <React.Fragment key={identityKey}>{children(session, logout)}</React.Fragment>;
 }
 
-function MigratedRoute({
-  route, title, onLogout, children,
+// Pathless route: do not mount sign-in, OTP, session gates or private pages
+// outside the explicitly configured isolated staging origin. API authorization
+// and the verified staging database connection are still mandatory.
+function StagingPortalGate() {
+  const enabled = isStagingPortalEnabled(
+    import.meta.env.VITE_PSS_STAGING_PORTAL_ENABLED,
+    import.meta.env.VITE_PSS_STAGING_ORIGIN,
+    window.location.origin,
+  );
+  if (!enabled) return <MigrationPending title="PSS Trust Student Portal" />;
+  return <Outlet />;
+}
+
+function AttendancePage({
+  onLogout,
+  children,
 }: {
-  route: string;
-  title: string;
-  onLogout?: () => void;
+  onLogout: () => void;
   children: React.ReactNode;
 }) {
-  if (!MIGRATED_PORTAL_ROUTES.has(route)) return <MigrationPending title={title} onLogout={onLogout} />;
-  return <>{children}</>;
+  return (
+    <div>
+      <div className="flex justify-end bg-white border-b border-slate-200 px-4 py-3">
+        <button type="button" onClick={onLogout} className="text-sm font-semibold text-slate-700 hover:underline">
+          Sign out
+        </button>
+      </div>
+      {children}
+    </div>
+  );
 }
 
 function AppContent() {
@@ -1189,7 +1218,7 @@ function AppContent() {
 
   const gateKey = location.key + ':' + normalizeRoute(location.pathname);
   const backHome = () => navigate('/');
-  const openPassword = () => navigate('/change-password');
+  const openPassword = () => navigate('/change-password'); // intentionally paused
 
   return (
     <ErrorBoundary>
@@ -1207,125 +1236,80 @@ function AppContent() {
             <Route path="/data-retention" element={<DataRetention />} />
             <Route path="/cookie-policy" element={<CookiePolicy />} />
 
-            {/* After Signup.tsx is replaced, this callback intentionally ignores
-                any student ID from the UI and forces fresh server verification. */}
-            <Route path="/signup" element={
-              <MigratedRoute route="/signup" title="Student sign-in and registration">
-                <Signup onBack={backHome} onSuccess={() => window.location.replace('/face-registration')} />
-              </MigratedRoute>
-            } />
+            {/* Deliberately paused. Do not import or mount legacy direct-data
+                pages. Face enrollment has its own later test/consent review. */}
+            <Route path="/face-registration" element={<MigrationPending title="Face enrollment" />} />
+            <Route path="/fee-application" element={<MigrationPending title="Fee application" />} />
+            <Route path="/check-status" element={<MigrationPending title="Application status" />} />
+            <Route path="/change-password" element={<MigrationPending title="Change password" />} />
 
-            <Route path="/face-registration" element={
-              <SessionGate key={gateKey} roles={['student']} loginPath="/signup">
-                {(session, logout) => session?.user.studentId ? (
-                  <MigratedRoute route="/face-registration" title="Face enrollment" onLogout={logout}>
-                    <div>
-                      <div className="flex justify-end px-4 py-2">
-                        <button type="button" onClick={logout} className="text-sm font-semibold text-slate-600 hover:underline">Sign out</button>
-                      </div>
-                      <FaceRegistration
-                        studentId={session.user.studentId}
-                        onSuccess={() => navigate('/', { replace: true })}
-                        onCancel={backHome}
-                        onAlternative={() => navigate('/contact-us')}
-                      />
-                    </div>
-                  </MigratedRoute>
-                ) : <PortalMessage title="Enrollment unavailable" message="An approved student account is required." />}
-              </SessionGate>
-            } />
+            <Route element={<StagingPortalGate />}>
+              <Route path="/signup" element={
+                // Ignore client-supplied IDs. The destination checks a fresh
+                // server session, and reads only this student's own history.
+                <Signup onBack={backHome} onSuccess={() => window.location.replace('/student-attendance')} />
+              } />
 
-            <Route path="/daily-attendance" element={
-              <SessionGate key={gateKey} roles={ALL_PORTAL_ROLES} loginPath="/signup">
-                {(_session, logout) => (
-                  <MigratedRoute route="/daily-attendance" title="Daily attendance" onLogout={logout}>
-                    <Attendance onBack={backHome} />
-                  </MigratedRoute>
-                )}
-              </SessionGate>
-            } />
-            <Route path="/student-attendance" element={
-              <SessionGate key={gateKey} roles={ALL_PORTAL_ROLES} loginPath="/signup">
-                {(_session, logout) => (
-                  <MigratedRoute route="/student-attendance" title="Student attendance" onLogout={logout}>
-                    <StudentAttendance onBack={backHome} />
-                  </MigratedRoute>
-                )}
-              </SessionGate>
-            } />
-            {/* Applicant identity and eligibility must be enforced by the
-                replacement application APIs before either route is reopened. */}
-            <Route path="/fee-application" element={
-              <MigratedRoute route="/fee-application" title="Fee application">
-                <FeeApplication onBack={backHome} />
-              </MigratedRoute>
-            } />
-            <Route path="/check-status" element={
-              <MigratedRoute route="/check-status" title="Application status">
-                <CheckStatus onBack={backHome} />
-              </MigratedRoute>
-            } />
+              <Route path="/daily-attendance" element={
+                <SessionGate key={gateKey} roles={ALL_PORTAL_ROLES} loginPath="/signup">
+                  {(_session, logout) => (
+                    <AttendancePage onLogout={logout}>
+                      <Attendance onBack={backHome} />
+                    </AttendancePage>
+                  )}
+                </SessionGate>
+              } />
+              <Route path="/student-attendance" element={
+                <SessionGate key={gateKey} roles={ALL_PORTAL_ROLES} loginPath="/signup">
+                  {(_session, logout) => (
+                    <AttendancePage onLogout={logout}>
+                      <StudentAttendance onBack={backHome} />
+                    </AttendancePage>
+                  )}
+                </SessionGate>
+              } />
 
-            <Route path="/admin-login" element={
-              <SessionGate key={gateKey} allowAnonymous roles={STAFF_ROLES}>
-                {(session, logout) => session && isStaffRole(session.user.role) ? (
-                  <PortalMessage title="You are signed in" message="Continue to the dashboard assigned to your verified account.">
-                    <Link to={STAFF_HOME[session.user.role]} className={PORTAL_BUTTON}>Go to Dashboard</Link>
-                    <button type="button" onClick={logout} className="px-4 py-3 rounded-xl text-sm font-semibold border border-slate-200">Sign out</button>
-                  </PortalMessage>
-                ) : <AdminLogin onBack={backHome} />}
-              </SessionGate>
-            } />
+              <Route path="/admin-login" element={
+                <SessionGate key={gateKey} allowAnonymous roles={STAFF_ROLES}>
+                  {(session, logout) => session && isStaffRole(session.user.role) ? (
+                    <PortalMessage title="You are signed in" message="Continue to the dashboard assigned to your verified account.">
+                      <Link to={STAFF_HOME[session.user.role]} className={PORTAL_BUTTON}>Go to Dashboard</Link>
+                      <button type="button" onClick={logout} className="px-4 py-3 rounded-xl text-sm font-semibold border border-slate-200">Sign out</button>
+                    </PortalMessage>
+                  ) : <AdminLogin onBack={backHome} />}
+                </SessionGate>
+              } />
 
-            {/* The pending OTP cookie is not a verified session. The OTP page
-                performs verification itself and reloads the protected route. */}
-            <Route path="/admin-otp" element={<AdminOtp />} />
-            <Route path="/chairman-login" element={<Navigate to="/admin-login" replace />} />
-            <Route path="/incharge-login" element={<Navigate to="/admin-login" replace />} />
-            <Route path="/chairman-otp" element={<Navigate to="/admin-login" replace />} />
-            <Route path="/incharge-otp" element={<Navigate to="/admin-login" replace />} />
+              {/* Pending OTP is never a verified session; verification is
+                  performed by the API before any dashboard can mount. */}
+              <Route path="/admin-otp" element={<AdminOtp />} />
+              <Route path="/chairman-login" element={<Navigate to="/admin-login" replace />} />
+              <Route path="/incharge-login" element={<Navigate to="/admin-login" replace />} />
+              <Route path="/chairman-otp" element={<Navigate to="/admin-login" replace />} />
+              <Route path="/incharge-otp" element={<Navigate to="/admin-login" replace />} />
 
-            <Route path="/chairman-dashboard" element={
-              <SessionGate key={gateKey} roles={['chairman']}>
-                {(_session, logout) => (
-                  <MigratedRoute route="/chairman-dashboard" title="Chairman dashboard" onLogout={logout}>
+              <Route path="/chairman-dashboard" element={
+                <SessionGate key={gateKey} roles={['chairman']}>
+                  {(_session, logout) => (
                     <ChairmanDashboard students={[]} onLogout={logout} onChangePassword={openPassword} />
-                  </MigratedRoute>
-                )}
-              </SessionGate>
-            } />
-            <Route path="/super-incharge-dashboard" element={
-              <SessionGate key={gateKey} roles={['super_incharge']}>
-                {(_session, logout) => (
-                  <MigratedRoute route="/super-incharge-dashboard" title="Super Incharge dashboard" onLogout={logout}>
+                  )}
+                </SessionGate>
+              } />
+              <Route path="/super-incharge-dashboard" element={
+                <SessionGate key={gateKey} roles={['super_incharge']}>
+                  {(_session, logout) => (
                     <SuperInchargeDashboard onLogout={logout} onChangePassword={openPassword} />
-                  </MigratedRoute>
-                )}
-              </SessionGate>
-            } />
-            <Route path="/incharge-dashboard" element={
-              <SessionGate key={gateKey} roles={['branch_incharge']}>
-                {(_session, logout) => (
-                  <MigratedRoute route="/incharge-dashboard" title="Branch Incharge dashboard" onLogout={logout}>
+                  )}
+                </SessionGate>
+              } />
+              <Route path="/incharge-dashboard" element={
+                <SessionGate key={gateKey} roles={['branch_incharge']}>
+                  {(_session, logout) => (
                     <InchargeDashboard onLogout={logout} onChangePassword={openPassword} />
-                  </MigratedRoute>
-                )}
-              </SessionGate>
-            } />
-            <Route path="/change-password" element={
-              <SessionGate key={gateKey} roles={STAFF_ROLES}>
-                {(session, logout) => session && isStaffRole(session.user.role) ? (
-                  <MigratedRoute route="/change-password" title="Change password" onLogout={logout}>
-                    <ChangePassword
-                      chairmanEmail={session.user.email}
-                      userRole={session.user.role}
-                      onLogout={logout}
-                      onBack={() => navigate(STAFF_HOME[session.user.role as StaffRole])}
-                    />
-                  </MigratedRoute>
-                ) : <PortalMessage title="Access denied" message="A verified staff account is required." />}
-              </SessionGate>
-            } />
+                  )}
+                </SessionGate>
+              } />
+            </Route>
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
@@ -1353,3 +1337,4 @@ export default function App() {
     </Router>
   );
 }
+
