@@ -1,13 +1,36 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { writeFileSync } from 'node:fs';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // Keep this domain aligned with index.html, sitemap.xml and vercel.json.
 const SITE_URL = 'https://pss-trust.vercel.app';
 const SITE_NAME = 'PSS Trust';
 const SOCIAL_IMAGE = SITE_URL + '/images/PSS-Banner.png';
+
+// Build-time UI configuration only. All authorization remains in the APIs.
+// Reject malformed staging values instead of accidentally enabling a portal
+// on the production origin. Never expose arbitrary environment variables.
+function stagingConfig(originValue: string | undefined, enabledValue: string | undefined) {
+  const raw = originValue ?? '';
+  const enabled = enabledValue ?? 'false';
+  if (enabled !== 'true' && enabled !== 'false') {
+    throw new Error('PSS staging portal flag must be true or false.');
+  }
+  if (!raw) {
+    if (enabled === 'true') throw new Error('PSS staging origin is required before enabling the staging UI.');
+    return { staging: false, origin: '', enabled: 'false' } as const;
+  }
+  let url: URL;
+  try { url = new URL(raw); } catch { throw new Error('Invalid PSS staging origin.'); }
+  if (url.protocol !== 'https:' || !url.hostname.endsWith('.vercel.app') ||
+      url.origin !== raw || url.port !== '' || url.origin === SITE_URL) {
+    throw new Error('PSS staging origin must be a separate exact HTTPS vercel.app origin.');
+  }
+  return { staging: true, origin: url.origin, enabled } as const;
+}
 
 type SeoPage = {
   route: string;
@@ -258,10 +281,24 @@ function createRouteHtml(template: string, page: SeoPage): string {
   return html;
 }
 
+// On staging, do not advertise copies of the public website for indexing.
+// Keep crawler-specific tags too: the existing React SEO component updates
+// the generic robots tag during navigation. Deployment access protection
+// (not SEO metadata) is still needed to keep staging private.
+function stagingNoIndex(html: string): string {
+  let output = setMeta(html, 'name', 'robots', 'noindex, nofollow');
+  output = setMeta(output, 'name', 'googlebot', 'noindex, nofollow');
+  output = setMeta(output, 'name', 'bingbot', 'noindex, nofollow');
+  output = setCanonical(output, null);
+  output = output.replace(/<script\b[^>]*\btype\s*=\s*["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi, '');
+  output = output.replace(/<meta\b[^>]*\bname\s*=\s*["']google-site-verification["'][^>]*>/gi, '');
+  return output;
+}
+
 // Produces a separate final HTML document for every known route.
 // It uses Vite's already-built index.html so hashed JS/CSS references,
 // the app root, and the PWA registration are preserved.
-function routeSeoPlugin(): Plugin {
+function routeSeoPlugin(staging: boolean): Plugin {
   return {
     name: 'pss-trust-route-seo',
     apply: 'build',
@@ -276,10 +313,12 @@ function routeSeoPlugin(): Plugin {
           return;
         }
 
-        const template =
+        const original =
           typeof homepage.source === 'string'
             ? homepage.source
             : Buffer.from(homepage.source).toString('utf8');
+        const template = staging ? stagingNoIndex(original) : original;
+        if (staging) homepage.source = template;
 
         for (const page of PAGES) {
           const fileName = page.route.slice(1) + '.html';
@@ -291,7 +330,9 @@ function routeSeoPlugin(): Plugin {
           this.emitFile({
             type: 'asset',
             fileName,
-            source: createRouteHtml(template, page),
+            source: staging
+              ? stagingNoIndex(createRouteHtml(template, { ...page, indexable: false }))
+              : createRouteHtml(template, page),
           });
         }
 
@@ -299,6 +340,16 @@ function routeSeoPlugin(): Plugin {
           '[PSS Trust SEO] Generated ' + PAGES.length + ' route-specific HTML files.',
         );
       },
+    },
+    writeBundle(options) {
+      if (!staging) return;
+      if (!options.dir) this.error('PSS staging build requires a directory output.');
+      // Replace copied production SEO artifacts only in this build output.
+      // Allow compliant crawlers to see noindex; robots.txt is not privacy.
+      writeFileSync(path.join(options.dir!, 'robots.txt'), 'User-agent: *\nAllow: /\n', 'utf8');
+      writeFileSync(path.join(options.dir!, 'sitemap.xml'),
+        '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>\n',
+        'utf8');
     },
   };
 }
@@ -324,115 +375,134 @@ const mobileScreenshots = [
   label,
 }));
 
-export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss(),
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), 'VITE_PSS_STAGING_');
+  const staging = stagingConfig(env.VITE_PSS_STAGING_ORIGIN, env.VITE_PSS_STAGING_PORTAL_ENABLED);
 
-    VitePWA({
-      registerType: 'autoUpdate',
-
-      manifest: {
-        id: '/',
-        name: 'PSS Trust Student Portal',
-        short_name: 'PSS Trust',
-        description: 'Student management portal for PSS Trust NGO',
-        theme_color: '#1a1a2e',
-        background_color: '#ffffff',
-        display: 'standalone',
-        start_url: '/',
-        scope: '/',
-        orientation: 'portrait',
-        icons: [
-          { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
-        screenshots: [
-          ...mobileScreenshots,
-          {
-            src: '/screenshot-desktop.png',
-            sizes: '1905x1036',
-            type: 'image/png',
-            form_factor: 'wide',
-            label: 'PSS Trust Student Portal',
-          },
-        ],
-      },
-
-      workbox: {
-        // Cache the app shell, not the entire photo library on install.
-        globPatterns: [
-          '**/*.{js,css,html,ico,woff,woff2}',
-          'icon-192.png',
-          'icon-512.png',
-          'images/PSS-Banner.png',
-        ],
-        globIgnores: ['**/models/**'],
-        cleanupOutdatedCaches: true,
-
-        // Known routes use their own precached .html files or the network.
-        // The homepage fallback must not replace route-specific SEO pages.
-        navigateFallback: '/index.html',
-        navigateFallbackAllowlist: [/^\/(?:\?.*)?$/],
-
-        runtimeCaching: [
-          {
-            // Only cache images in the site's static public image folders.
-            urlPattern: ({ url, request, sameOrigin }) =>
-              sameOrigin &&
-              request.destination === 'image' &&
-              (
-                url.pathname.startsWith('/images/') ||
-                url.pathname.startsWith('/PSS%20success%20stories/')
-              ),
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'pss-public-local-images-v2',
-              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 30 },
-              cacheableResponse: { statuses: [200] },
-            },
-          },
-          {
-            // Only the existing public marketing-image folders.
-            // Never cache Supabase REST, Auth, OTP or private student data.
-            urlPattern: ({ url, request }) =>
-              request.destination === 'image' &&
-              url.origin === 'https://wojpyqvcargyffkyxfln.supabase.co' &&
-              (
-                url.pathname.startsWith(
-                  '/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/',
-                ) ||
-                url.pathname.startsWith(
-                  '/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/',
-                )
-              ),
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'pss-public-gallery-images-v2',
-              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 30 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-        ],
-      },
-    }),
-
-    routeSeoPlugin(),
-  ],
-
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, '.'),
+  return {
+    // Vite's default VITE_ prefix is intentionally disabled. Only these
+    // validated non-secret values may enter the client bundle.
+    envPrefix: [],
+    define: {
+      'import.meta.env.VITE_PSS_STAGING_ORIGIN': JSON.stringify(staging.origin),
+      'import.meta.env.VITE_PSS_STAGING_PORTAL_ENABLED': JSON.stringify(staging.enabled),
     },
-  },
+    plugins: [
+      react(),
+      tailwindcss(),
 
-  optimizeDeps: {
-    exclude: ['face-api.js'],
-  },
+      VitePWA({
+        registerType: 'autoUpdate',
+        // Staging must never run an old/offline portal shell. Keep the same
+        // worker name so a previous staging worker can unregister on update.
+        selfDestroying: staging.staging,
 
-  server: {
-    hmr: process.env.DISABLE_HMR !== 'true',
-  },
+        manifest: {
+          id: '/',
+          name: 'PSS Trust Student Portal',
+          short_name: 'PSS Trust',
+          description: 'Student management portal for PSS Trust NGO',
+          theme_color: '#1a1a2e',
+          background_color: '#ffffff',
+          display: 'standalone',
+          start_url: '/',
+          scope: '/',
+          orientation: 'portrait',
+          icons: [
+            { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          ],
+          screenshots: [
+            ...mobileScreenshots,
+            {
+              src: '/screenshot-desktop.png',
+              sizes: '1905x1036',
+              type: 'image/png',
+              form_factor: 'wide',
+              label: 'PSS Trust Student Portal',
+            },
+          ],
+        },
+
+        workbox: {
+          // Cache the app shell, not the entire photo library on install.
+          globPatterns: [
+            '**/*.{js,css,html,ico,woff,woff2}',
+            'icon-192.png',
+            'icon-512.png',
+            'images/PSS-Banner.png',
+          ],
+          globIgnores: [
+            '**/models/**',
+            ...PAGES.filter(page => !page.indexable).map(page => page.route.slice(1) + '.html'),
+          ],
+          cleanupOutdatedCaches: true,
+
+          // Known routes use their own precached .html files or the network.
+          // The homepage fallback must not replace route-specific SEO pages.
+          navigateFallback: '/index.html',
+          navigateFallbackAllowlist: [/^\/(?:\?.*)?$/],
+
+          runtimeCaching: [
+            {
+              // Only cache images in the site's static public image folders.
+              urlPattern: ({ url, request, sameOrigin }) =>
+                sameOrigin &&
+                request.destination === 'image' &&
+                (
+                  url.pathname.startsWith('/images/') ||
+                  url.pathname.startsWith('/PSS%20success%20stories/')
+                ),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'pss-public-local-images-v2',
+                expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [200] },
+              },
+            },
+            {
+              // Only the existing public marketing-image folders.
+              // Never cache Supabase REST, Auth, OTP or private student data.
+              urlPattern: ({ url, request }) =>
+                request.destination === 'image' &&
+                url.origin === 'https://wojpyqvcargyffkyxfln.supabase.co' &&
+                (
+                  url.pathname.startsWith(
+                    '/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/',
+                  ) ||
+                  url.pathname.startsWith(
+                    '/storage/v1/object/public/shared-files/ab6540cd-1441-4b6e-ac1f-0fae25f0185c/',
+                  )
+                ),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'pss-public-gallery-images-v2',
+                expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+          ],
+        },
+      }),
+
+      routeSeoPlugin(staging.staging),
+    ],
+
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, '.'),
+      },
+    },
+
+    optimizeDeps: {
+      exclude: ['face-api.js'],
+    },
+
+    server: {
+      hmr: process.env.DISABLE_HMR !== 'true',
+    },
+  };
 });
+
