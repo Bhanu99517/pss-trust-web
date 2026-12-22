@@ -2,15 +2,19 @@
  * PSS TRUST — private attendance API
  * Save as api/attendance.ts. Route: POST /api/attendance (same origin).
  *
- * STAGED CUTOVER ONLY.
+ * STAGED CUTOVER ONLY. This version pins every Supabase request to the
+ * independently created staging project and rejects the production origin.
+ * Review again before any production cutover.
  * Requires face_security.sql -> auth_security.sql -> attendance_security.sql.
  * attendance_security.sql must provide the exact transactional RPC described
  * below. This handler never falls back to public browser table access.
  *
  * Server environment (Vercel, NEVER expose the service key via VITE_):
- *   SUPABASE_URL (or existing VITE_SUPABASE_URL)
- *   SUPABASE_SERVICE_ROLE_KEY
- *   PSS_FACE_APP_ORIGIN=https://pss-trust.vercel.app
+ *   SUPABASE_URL=https://jlphusmospcbvjqmxlnp.supabase.co
+ *   SUPABASE_SERVICE_ROLE_KEY (staging service_role JWT or secret key)
+ *   SUPABASE_ANON_KEY (staging anon JWT or publishable key)
+ *   PSS_FACE_APP_ORIGIN (exact separate HTTPS staging *.vercel.app origin)
+ *   No VITE_* fallback. Never reuse production credentials on staging.
  *   PSS_AUTH_ENABLED=false         until authenticated cutover is tested
  *   PSS_ATTENDANCE_ENABLED=false   until attendance SQL/UI/security tests pass
  *
@@ -104,7 +108,9 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
 
 const SESSION_COOKIE = '__Host-pss-session';
-const DEFAULT_ORIGIN = 'https://pss-trust.vercel.app';
+const PRODUCTION_ORIGIN = 'https://pss-trust.vercel.app';
+const STAGING_PROJECT_REF = 'jlphusmospcbvjqmxlnp';
+const STAGING_SUPABASE_ORIGIN = `https://${STAGING_PROJECT_REF}.supabase.co`;
 const RPC = 'pss_attendance_action';
 const DB_TIMEOUT_MS = 12_000;
 const MAX_BODY_BYTES = 4096;
@@ -155,8 +161,6 @@ class RequestError extends Error {
     this.code = code;
   }
 }
-
-let client: SupabaseClient | null = null;
 
 function unavailable(): RequestError {
   return new RequestError(503, 'service-unavailable', 'Attendance is temporarily unavailable. Please try again later or contact PSS Trust.');
@@ -217,10 +221,16 @@ function header(req: VercelRequest, name: string): string | undefined {
 }
 
 function trustedOrigin(): string {
+  const raw = process.env.PSS_FACE_APP_ORIGIN;
+  if (!raw) throw unavailable();
   try {
-    const url = new URL(process.env.PSS_FACE_APP_ORIGIN ?? DEFAULT_ORIGIN);
-    if (url.protocol !== 'https:' || url.username || url.password ||
-        url.pathname !== '/' || url.search || url.hash) throw unavailable();
+    const url = new URL(raw);
+    // Match the UI's exact staging-origin configuration. No production
+    // default, custom port, credentials, path, query or fragment.
+    if (url.protocol !== 'https:' ||
+        !url.hostname.endsWith('.vercel.app') ||
+        url.port !== '' || url.origin !== raw ||
+        url.origin === PRODUCTION_ORIGIN) throw unavailable();
     return url.origin;
   } catch {
     throw unavailable();
@@ -228,7 +238,11 @@ function trustedOrigin(): string {
 }
 
 function assertSameOrigin(req: VercelRequest): void {
-  if (header(req, 'origin') !== trustedOrigin()) {
+  const origin = trustedOrigin();
+  // Vercel supplies Host for the actual domain accessed. Check that as
+  // well as the browser Origin; Origin alone is not a deployment guard.
+  if (header(req, 'origin') !== origin ||
+      header(req, 'host') !== new URL(origin).host) {
     throw new RequestError(403, 'forbidden-origin', 'The request origin is not authorized.');
   }
   const site = header(req, 'sec-fetch-site');
@@ -261,22 +275,75 @@ function sessionHash(req: VercelRequest): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
 }
 
-function database(): SupabaseClient {
-  if (client) return client;
-  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key || key === process.env.VITE_SUPABASE_ANON_KEY ||
-      key === process.env.SUPABASE_ANON_KEY || key.startsWith('sb_publishable_')) {
-    throw unavailable();
-  }
+// Deliberately pin this staging release to the independently created
+// staging Supabase project. Never resolve a browser VITE_* fallback.
+function supabaseUrl(): string {
+  const raw = process.env.SUPABASE_URL;
+  if (raw !== STAGING_SUPABASE_ORIGIN &&
+      raw !== STAGING_SUPABASE_ORIGIN + '/') throw unavailable();
+  return STAGING_SUPABASE_ORIGIN;
+}
+
+function keyMatchesConfig(key: string, role: 'anon' | 'service_role'): boolean {
+  if (!key || key.length > 16384) return false;
+  const prefix = role === 'anon' ? 'sb_publishable_' : 'sb_secret_';
+  // New keys are opaque; the pinned project must validate them at runtime.
+  if (key.startsWith(prefix)) return /^[A-Za-z0-9_-]+$/.test(key.slice(prefix.length));
+  // For legacy JWT keys, reject an obviously wrong project or role before
+  // transmitting it. This is only a configuration sanity check, NOT JWT
+  // verification or user authentication. Supabase verifies the signature.
+  const parts = key.split('.');
+  if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
   try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
-        parsed.pathname !== '/' || parsed.search || parsed.hash) throw unavailable();
-    client = createClient(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    const claims: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return isRecord(claims) && claims.ref === STAGING_PROJECT_REF && claims.role === role;
+  } catch {
+    return false;
+  }
+}
+
+function stagingKeys(): { serviceKey: string; publicKey: string } {
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const publicKey = process.env.SUPABASE_ANON_KEY;
+  if (!serviceKey || !publicKey || serviceKey === publicKey ||
+      !keyMatchesConfig(serviceKey, 'service_role') ||
+      !keyMatchesConfig(publicKey, 'anon')) throw unavailable();
+  return { serviceKey, publicKey };
+}
+
+function assertStagingDatabase(): void {
+  supabaseUrl();
+  stagingKeys();
+}
+
+function timedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const rawUrl = typeof input === 'string' ? input :
+    input instanceof URL ? input.href : input.url;
+  const url = new URL(rawUrl);
+  // Never follow redirects or send Supabase credentials/passwords to
+  // another origin, even if a downstream library constructs a different URL.
+  if (url.origin !== supabaseUrl() || url.username || url.password) throw unavailable();
+  const deadline = AbortSignal.timeout(DB_TIMEOUT_MS);
+  const signal = init?.signal
+    ? AbortSignal.any([init.signal, deadline])
+    : deadline;
+  return fetch(input, { ...init, signal, redirect: 'error' });
+}
+
+function database(): SupabaseClient {
+  const url = supabaseUrl();
+  const { serviceKey } = stagingKeys();
+  try {
+    // Create a server-only client with the currently validated staging
+    // credentials. Never reuse a client created with another environment.
+    return createClient(url, serviceKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+      global: { fetch: timedFetch },
     });
-    return client;
   } catch {
     throw unavailable();
   }
@@ -515,6 +582,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   try {
     assertSameOrigin(req);
+    assertStagingDatabase();
     // Disabled by default, including if either variable is absent.
     // Never allow a browser role, ID, old session or OTP cookie as fallback.
     if (process.env.PSS_AUTH_ENABLED !== 'true' ||
@@ -548,3 +616,4 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     respondError(res, error);
   }
 }
+
