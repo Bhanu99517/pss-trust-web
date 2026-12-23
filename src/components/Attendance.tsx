@@ -106,7 +106,7 @@ function parseRoster(payload: Record<string, unknown>, branchName: string, after
   });
   const cursor = payload.nextCursor;
   if (cursor !== null && (!uuid(cursor) || students.length !== PAGE_SIZE || cursor.toLowerCase() !== students[students.length - 1]?.studentId)) invalidReply();
-  return { branchName, todayDate: payload.todayDate, students, nextCursor: cursor === null ? null : cursor.toLowerCase() };
+  return { branchName, todayDate: payload.todayDate, students, nextCursor: typeof cursor === 'string' ? cursor.toLowerCase() : null };
 }
 
 function parseMark(payload: Record<string, unknown>, studentId: string): MarkReceipt {

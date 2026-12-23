@@ -162,7 +162,7 @@ function readRoster(value: Record<string, unknown>, branch: string, after: strin
   const cursor = value.nextCursor;
   if (cursor !== null && (!isUuid(cursor) || students.length !== PAGE_SIZE ||
       cursor.toLowerCase() !== students[students.length - 1]?.studentId)) invalidReply();
-  return { students, nextCursor: cursor === null ? null : cursor.toLowerCase() };
+  return { students, nextCursor: typeof cursor === 'string' ? cursor.toLowerCase() : null };
 }
 function readReport(value: Record<string, unknown>, year: number, targetId: string, branch?: string): Report {
   if (value.year !== year || !Array.isArray(value.records) || value.records.length > 366) invalidReply();
