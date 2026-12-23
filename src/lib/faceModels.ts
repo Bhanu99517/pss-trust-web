@@ -1,8 +1,15 @@
 /**
- * PSS Trust — shared camera and face-api.js model utilities.
+ * PSS Trust — shared camera, detection and recognition utilities.
  *
- * Existing dependencies and assets:
- *   face-api.js ^0.22.2
+ * Free, local browser pilot:
+ *   npm install --save-exact @vladmandic/face-api@1.7.15
+ *
+ * The selected MIT-licensed fork uses a bundled TF.js 4 runtime and the
+ * original model manifest naming convention. Its upstream is archived:
+ * treat this as a pinned compatibility pilot, not a maintained PAD product.
+ * Do not add the obsolete face-api.js package or a remote model/CDN fallback.
+ *
+ * Existing model assets (keep these files unchanged):
  *   public/models/ssd_mobilenetv1_model-weights_manifest.json
  *   public/models/face_landmark_68_model-weights_manifest.json
  *   public/models/face_recognition_model-weights_manifest.json
@@ -15,6 +22,16 @@
  * Active liveness is handled by faceLiveness.ts. The supplied project does
  * not include a dedicated passive anti-spoofing model or a physical depth
  * sensor. Do not treat a local descriptor match as an authentication result.
+ *
+ * Improvements: detect/count faces before landmark extraction, compute the
+ * descriptor from the SAME accepted detection and aligned crop, reject stale
+ * or overwritten canvases, require frontal quality, and offer a multi-frame
+ * consensus helper. Numerical results are not measured recognition accuracy.
+ *
+ * Retain the 128-number shape and Euclidean convention. The new runtime is
+ * not assumed interchangeable with legacy templates: re-enroll pilot users,
+ * label new templates with FACE_MODEL_ID, and verify model/weight parity
+ * before any production migration. This file does not perform that migration.
  */
 
 import {
@@ -24,19 +41,27 @@ import {
   type DetectedFace,
   type FaceAssessment,
   type LivenessFrame,
+  type FaceMetrics,
 } from './faceLiveness.ts';
 
 export const FACE_MODEL_URL = '/models';
 export const FACE_DESCRIPTOR_LENGTH = 128;
+export const FACE_MODEL_ID = 'pss-face-128-ssd68-dlib-tfjs4-pilot-v1';
+export const FACE_RUNTIME_VERSION = '1.7.15';
 
 // Starting value for a supervised pilot only. The old attendance code used
 // 0.60. Calibrate a fixed operating threshold with real, consented test data
 // before changing the production verification policy.
 export const DEFAULT_FACE_MATCH_THRESHOLD = 0.55;
-export const DEFAULT_DETECTION_CONFIDENCE = 0.45;
+// Detect at a deliberately lower threshold than the liveness quality gate,
+// including a less clear second face. Pilot thresholds, not accuracy claims.
+export const DEFAULT_DETECTION_CONFIDENCE = 0.40;
+export const DEFAULT_PROBE_CONSISTENCY_THRESHOLD = 0.45;
 export const DEFAULT_MAX_FRAME_DIMENSION = 720;
 
-type FaceApi = typeof import('face-api.js');
+type FaceApi = typeof import('@vladmandic/face-api');
+type LibraryDetection = Awaited<ReturnType<FaceApi['detectAllFaces']>>[number];
+type LibraryLandmarks = InstanceType<FaceApi['FaceLandmarks68']>;
 
 export type FaceModelName = 'detector' | 'landmarks' | 'recognition';
 export type FaceModelPhase = 'idle' | 'loading' | 'ready' | 'error';
@@ -63,7 +88,8 @@ export type FaceModelErrorCode =
   | 'capture-quality'
   | 'descriptor-failed'
   | 'invalid-descriptor'
-  | 'enrollment-inconsistent';
+  | 'enrollment-inconsistent'
+  | 'probe-inconsistent';
 
 export class FaceModelError extends Error {
   readonly code: FaceModelErrorCode;
@@ -167,12 +193,13 @@ interface LoadableNetwork {
 }
 
 async function initializeModels(): Promise<FaceApi> {
-  // Dynamic import keeps TensorFlow/face-api.js out of non-camera route work.
-  const faceapi = api ?? await import('face-api.js');
+  // Vite uses the fork's browser ESM build with TF.js bundled. Dynamic import
+  // avoids loading models during public site visits.
+  const faceapi = api ?? await import('@vladmandic/face-api');
   api = faceapi;
 
-  // face-api.js bundles an older TensorFlow.js runtime. Use ready() only when
-  // exposed by the installed runtime rather than assuming a particular TF API.
+  // Let TensorFlow select an available browser backend before loading weights.
+  // Do not change the backend after networks have been loaded.
   const tf = faceapi.tf as unknown as { ready?: () => Promise<unknown> };
   if (typeof tf?.ready === 'function') {
     await tf.ready();
@@ -249,7 +276,7 @@ export function loadFaceModels(): Promise<FaceApi> {
     });
 
   modelsPromise = pending;
-  publishStatus('loading', 'Loading the existing face recognition models…');
+  publishStatus('loading', 'Loading the local face recognition models…');
   return pending;
 }
 
@@ -274,6 +301,13 @@ export interface CapturedFaceFrame {
   readonly timestampMs: number;
   readonly mediaTimeMs: number;
 }
+
+// A frame issued by this module becomes invalid if its canvas is redrawn or
+// cleared. Weak keys avoid retaining abandoned canvases and videos.
+const currentFrames = new WeakMap<HTMLCanvasElement, CapturedFaceFrame>();
+const lockedCanvases = new WeakSet<HTMLCanvasElement>();
+const pendingClear = new WeakSet<HTMLCanvasElement>();
+const videoHistory = new WeakMap<HTMLVideoElement, { stream: MediaProvider | null; mediaTimeMs: number }>();
 
 function isUsableLiveStream(video: HTMLVideoElement): boolean {
   // This prevents accidentally passing a media-file preview instead of the
@@ -321,6 +355,16 @@ export function captureVideoFrame(
     throw new FaceModelError('camera-not-ready', 'Waiting for a fresh camera frame.');
   }
 
+  if (!Number.isSafeInteger(video.videoWidth) || !Number.isSafeInteger(video.videoHeight) ||
+      video.videoWidth < 1 || video.videoHeight < 1) {
+    throw new FaceModelError('camera-not-ready', 'Waiting for a valid camera image.');
+  }
+
+  const last = videoHistory.get(video);
+  if (last && last.stream === video.srcObject && mediaTimeMs <= last.mediaTimeMs) {
+    throw new FaceModelError('camera-not-ready', 'Waiting for a new decoded camera frame.');
+  }
+
   const scale = Math.min(
     1,
     maxDimension / Math.max(video.videoWidth, video.videoHeight),
@@ -329,6 +373,12 @@ export function captureVideoFrame(
   const width = Math.max(1, Math.round(video.videoWidth * scale));
   const height = Math.max(1, Math.round(video.videoHeight * scale));
   const canvas = options.canvas ?? document.createElement('canvas');
+  if (lockedCanvases.has(canvas)) {
+    throw new FaceModelError('inference-busy', 'The previous camera frame is still being analyzed.');
+  }
+
+  // Invalidate the prior generation even if drawing the next one fails.
+  currentFrames.delete(canvas);
 
   try {
     if (canvas.width !== width) canvas.width = width;
@@ -349,12 +399,19 @@ export function captureVideoFrame(
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.globalAlpha = 1;
     context.globalCompositeOperation = 'source-over';
+    context.filter = 'none';
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
     context.clearRect(0, 0, width, height);
     const timestampMs = performance.now();
     context.drawImage(video, 0, 0, width, height);
 
-    return { canvas, width, height, timestampMs, mediaTimeMs };
+    const frame = Object.freeze({ canvas, width, height, timestampMs, mediaTimeMs });
+    currentFrames.set(canvas, frame);
+    videoHistory.set(video, { stream: video.srcObject, mediaTimeMs });
+    return frame;
   } catch (cause) {
+    eraseCanvas(canvas);
     if (cause instanceof FaceModelError) throw cause;
     throw new FaceModelError(
       'capture-failed',
@@ -368,14 +425,25 @@ export function captureVideoFrame(
  * If reusing its canvas, call this only after the inference promise settles.
  * Clearing canvas pixels is best-effort memory hygiene, not secure erasure.
  */
-export function clearCapturedFrame(frame: CapturedFaceFrame | null): void {
-  if (!frame) return;
+function eraseCanvas(canvas: HTMLCanvasElement): void {
   try {
-    const context = frame.canvas.getContext('2d');
-    context?.clearRect(0, 0, frame.canvas.width, frame.canvas.height);
+    const context = canvas.getContext('2d');
+    context?.setTransform(1, 0, 0, 1, 0, 0);
+    context?.clearRect(0, 0, canvas.width, canvas.height);
   } catch {
-    // No reason to interrupt the UI if the browser already discarded pixels.
+    // Best-effort only; browsers cannot promise secure memory erasure.
   }
+}
+
+export function clearCapturedFrame(frame: CapturedFaceFrame | null): void {
+  // Never erase a newer frame through an obsolete frame handle.
+  if (!frame || currentFrames.get(frame.canvas) !== frame) return;
+  if (lockedCanvases.has(frame.canvas)) {
+    pendingClear.add(frame.canvas);
+    return;
+  }
+  currentFrames.delete(frame.canvas);
+  eraseCanvas(frame.canvas);
 }
 
 export interface FaceScanOptions {
@@ -397,6 +465,7 @@ export interface FaceScanResult extends LivenessFrame {
  * rather than queueing stale images in memory.
  */
 async function withInferenceLock<T>(
+  frame: CapturedFaceFrame,
   work: (faceapi: FaceApi) => Promise<T>,
 ): Promise<T> {
   if (inferenceBusy) {
@@ -406,18 +475,27 @@ async function withInferenceLock<T>(
     );
   }
 
+  assertFrame(frame);
   inferenceBusy = true;
+  lockedCanvases.add(frame.canvas);
 
   try {
     const faceapi = await loadFaceModels();
+    assertFrame(frame);
     return await work(faceapi);
   } finally {
+    lockedCanvases.delete(frame.canvas);
     inferenceBusy = false;
+    if (pendingClear.has(frame.canvas)) {
+      pendingClear.delete(frame.canvas);
+      clearCapturedFrame(frame);
+    }
   }
 }
 
 function assertFrame(frame: CapturedFaceFrame): void {
-  if (!frame?.canvas ||
+  if (!frame?.canvas || currentFrames.get(frame.canvas) !== frame ||
+      pendingClear.has(frame.canvas) ||
       !Number.isSafeInteger(frame.width) || !Number.isSafeInteger(frame.height) ||
       frame.width < 1 || frame.height < 1 ||
       frame.width > 1920 || frame.height > 1920 ||
@@ -426,7 +504,7 @@ function assertFrame(frame: CapturedFaceFrame): void {
       !Number.isFinite(frame.mediaTimeMs) || frame.mediaTimeMs < 0) {
     throw new FaceModelError(
       'invalid-frame',
-      'The camera frame is unavailable. Please capture another image.',
+      'The camera frame is unavailable, cleared, or no longer current. Please capture another image.',
     );
   }
 }
@@ -492,51 +570,90 @@ function captureQuality(
     );
   } finally {
     // Avoid retaining the face crop after measurements.
+    eraseCanvas(crop);
     crop.width = 0;
     crop.height = 0;
   }
 }
 
-async function scanUnlocked(
+interface AlignedObservation {
+  readonly scan: FaceScanResult;
+  readonly landmarks: LibraryLandmarks | null;
+}
+
+function toDetection(detected: LibraryDetection, points: readonly {x: number; y: number}[] = []): DetectedFace {
+  return {
+    detection: {
+      score: detected.score,
+      box: { x: detected.box.x, y: detected.box.y,
+        width: detected.box.width, height: detected.box.height },
+    },
+    landmarks: { positions: points.map((point) => ({ x: point.x, y: point.y })) },
+  };
+}
+
+function releaseCrops(crops: HTMLCanvasElement[]): void {
+  for (const canvas of crops) {
+    eraseCanvas(canvas);
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+/**
+ * Detect ALL faces first; landmark or descriptor failures must never hide a
+ * second detection. Run landmarks only for the single accepted candidate.
+ * Using the package's crop and shift helpers preserves raw camera coordinates.
+ */
+async function scanAligned(
   faceapi: FaceApi,
   frame: CapturedFaceFrame,
   options: FaceScanOptions = {},
-): Promise<FaceScanResult> {
+): Promise<AlignedObservation> {
   assertFrame(frame);
   const detectorOptions = new faceapi.SsdMobilenetv1Options({
     minConfidence: confidenceOption(options.minConfidence),
     maxResults: 3,
   });
 
+  let landmarks: LibraryLandmarks | null = null;
+  let crops: HTMLCanvasElement[] = [];
   try {
-    // Landmarks only: do not compute expensive identity embeddings on each
-    // video frame. Detect all available faces, not just the highest score.
-    const detections = await faceapi
-      .detectAllFaces(frame.canvas, detectorOptions)
-      .withFaceLandmarks();
+    const detections = await faceapi.detectAllFaces(frame.canvas, detectorOptions);
+    assertFrame(frame);
+    let faces = detections.map((detected) => toDetection(detected));
 
-    const faces: DetectedFace[] = detections.map((detected) => ({
-      detection: {
-        score: detected.detection.score,
-        box: {
-          x: detected.detection.box.x,
-          y: detected.detection.box.y,
-          width: detected.detection.box.width,
-          height: detected.detection.box.height,
-        },
-      },
-      landmarks: {
-        positions: detected.landmarks.positions.map((point) => ({
-          x: point.x,
-          y: point.y,
-        })),
-      },
-    }));
+    // Preserve every detection irrespective of landmark inference quality.
+    // The liveness engine immediately rejects counts other than one.
+    if (detections.length === 1) {
+      const detection = detections[0];
+      // Cheap geometry gate before allocating a face crop. An empty landmark
+      // list on an unsuitable face is intentionally rejected downstream.
+      const box = detection.box;
+      if ([box.x, box.y, box.width, box.height, detection.score].every(Number.isFinite) &&
+          box.width >= 4 && box.height >= 4 &&
+          box.x >= 0 && box.y >= 0 &&
+          box.x + box.width <= frame.width &&
+          box.y + box.height <= frame.height &&
+          detection.score >= 0.75) {
+        crops = await faceapi.extractFaces(frame.canvas, [detection]);
+        if (crops.length !== 1 || crops[0].width < 4 || crops[0].height < 4) {
+          throw new FaceModelError('capture-quality', 'Move toward the center of the camera.');
+        }
+        const detected = await faceapi.nets.faceLandmark68Net.detectLandmarks(crops[0]);
+        assertFrame(frame);
+        if (Array.isArray(detected)) {
+          throw new FaceModelError('detection-failed', 'Face landmark detection returned unexpected results.');
+        }
+        // This is the library's normal full-frame shifting path.
+        landmarks = faceapi.extendWithFaceLandmarks({ detection }, detected).landmarks;
+        faces = [toDetection(detection, landmarks.positions)];
+      }
+    }
 
     const quality = options.measureQuality !== false && faces.length === 1
       ? captureQuality(frame, faces[0])
       : undefined;
-
     const livenessFrame: LivenessFrame = {
       faces,
       width: frame.width,
@@ -545,10 +662,9 @@ async function scanUnlocked(
       mediaTimeMs: frame.mediaTimeMs,
       captureQuality: quality,
     };
-
     return {
-      ...livenessFrame,
-      assessment: assessFaceFrame(livenessFrame),
+      scan: { ...livenessFrame, assessment: assessFaceFrame(livenessFrame) },
+      landmarks,
     };
   } catch (cause) {
     if (cause instanceof FaceModelError) throw cause;
@@ -556,7 +672,17 @@ async function scanUnlocked(
       'detection-failed',
       'Face detection could not complete. Please try another camera frame.',
     );
+  } finally {
+    releaseCrops(crops);
   }
+}
+
+async function scanUnlocked(
+  faceapi: FaceApi,
+  frame: CapturedFaceFrame,
+  options: FaceScanOptions = {},
+): Promise<FaceScanResult> {
+  return (await scanAligned(faceapi, frame, options)).scan;
 }
 
 /**
@@ -568,15 +694,15 @@ export function scanFaceFrame(
   frame: CapturedFaceFrame,
   options: FaceScanOptions = {},
 ): Promise<FaceScanResult> {
-  return withInferenceLock((faceapi) => scanUnlocked(faceapi, frame, options));
+  return withInferenceLock(frame, (faceapi) => scanUnlocked(faceapi, frame, options));
 }
 
 export type FaceDescriptor = Float32Array;
 
 /**
- * Existing face-api.js descriptors contain 128 floating-point values.
- * Do not L2-normalize, hash, or change their coordinate convention: existing
- * templates use the model's original Euclidean embedding space.
+ * The local recognition network emits 128 floating-point values.
+ * Preserve the Float32 Euclidean representation. Shape compatibility does
+ * not establish interoperability with any other model or runtime version.
  */
 export function isValidFaceDescriptor(value: unknown): value is
   number[] | Float32Array | Float64Array {
@@ -622,24 +748,37 @@ export function toFaceDescriptor(value: unknown): FaceDescriptor {
 
 /** Prepare the existing Supabase FLOAT8[] column format; do not persist locally. */
 export function serializeFaceDescriptor(value: unknown): number[] {
-  return Array.from(toFaceDescriptor(value));
+  const copy = toFaceDescriptor(value);
+  try {
+    return Array.from(copy);
+  } finally {
+    copy.fill(0);
+  }
 }
 
 /**
  * Calculate the Euclidean distance for one candidate and one enrolled student.
  * This is probabilistic similarity, not a percent, liveness, or authorization.
  */
-export function faceDescriptorDistance(candidate: unknown, enrolled: unknown): number {
-  const a = toFaceDescriptor(candidate);
-  const b = toFaceDescriptor(enrolled);
+function distanceBetween(a: FaceDescriptor, b: FaceDescriptor): number {
   let total = 0;
-
   for (let i = 0; i < FACE_DESCRIPTOR_LENGTH; i += 1) {
     const diff = a[i] - b[i];
     total += diff * diff;
   }
-
   return Math.sqrt(total);
+}
+
+export function faceDescriptorDistance(candidate: unknown, enrolled: unknown): number {
+  const a = toFaceDescriptor(candidate);
+  let b: FaceDescriptor | null = null;
+  try {
+    b = toFaceDescriptor(enrolled);
+    return distanceBetween(a, b);
+  } finally {
+    a.fill(0);
+    b?.fill(0);
+  }
 }
 
 export type FaceComparisonResult =
@@ -689,6 +828,17 @@ export function compareFaceDescriptors(
 export interface FaceDescriptorResult {
   readonly descriptor: FaceDescriptor;
   readonly assessment: FaceAssessment;
+  readonly timestampMs: number;
+  readonly mediaTimeMs: number;
+  readonly modelId: typeof FACE_MODEL_ID;
+}
+
+function isFrontal(metrics: FaceMetrics | null): boolean {
+  return metrics !== null &&
+    Math.abs(metrics.yawProxy) <= 0.15 &&
+    Math.abs(metrics.rollDegrees) <= 12 &&
+    metrics.imageLeftEyeEAR >= 0.13 && metrics.imageLeftEyeEAR <= 0.58 &&
+    metrics.imageRightEyeEAR >= 0.13 && metrics.imageRightEyeEAR <= 0.58;
 }
 
 /**
@@ -704,8 +854,8 @@ export function extractSingleFaceDescriptor(
   frame: CapturedFaceFrame,
   options: FaceScanOptions = {},
 ): Promise<FaceDescriptorResult> {
-  return withInferenceLock(async (faceapi) => {
-    const scan = await scanUnlocked(faceapi, frame, {
+  return withInferenceLock(frame, async (faceapi) => {
+    const { scan, landmarks } = await scanAligned(faceapi, frame, {
       ...options,
       measureQuality: true,
     });
@@ -723,41 +873,46 @@ export function extractSingleFaceDescriptor(
       throw new FaceModelError('capture-quality', scan.assessment.message);
     }
 
-    const metrics = scan.assessment.metrics;
-    if (Math.abs(metrics.yawProxy) > 0.20 ||
-        Math.abs(metrics.rollDegrees) > 15 ||
-        metrics.imageLeftEyeEAR < 0.13 ||
-        metrics.imageRightEyeEAR < 0.13) {
+    if (!landmarks || !isFrontal(scan.assessment.metrics)) {
       throw new FaceModelError(
         'capture-quality',
         'Look straight at the camera with both eyes naturally open.',
       );
     }
 
-    const detectorOptions = new faceapi.SsdMobilenetv1Options({
-      minConfidence: confidenceOption(options.minConfidence),
-      maxResults: 3,
-    });
-
+    let crops: HTMLCanvasElement[] = [];
+    let raw: Float32Array | Float32Array[] | null = null;
     try {
-      // Use the documented face-api.js aligned landmark/descriptor pipeline.
-      // The same canvas was checked above; scanFrame never operates on a
-      // changing HTMLVideoElement. Caller must not reuse that canvas yet.
-      const result = await faceapi
-        .detectSingleFace(frame.canvas, detectorOptions)
-        .withFaceLandmarks()
-        .withFaceDescriptor();
-
-      if (!result || !isValidFaceDescriptor(result.descriptor)) {
+      // Derive the dlib-aligned region from the SAME detection & landmarks
+      // that passed capture assessment; never pick a different "best face".
+      // This matches the documented fork's descriptor alignment pipeline.
+      const alignedBox = landmarks.align(null, { useDlibAlignment: true });
+      if (![alignedBox.x, alignedBox.y, alignedBox.width, alignedBox.height].every(Number.isFinite) ||
+          alignedBox.width < 48 || alignedBox.height < 48 ||
+          alignedBox.x < 0 || alignedBox.y < 0 ||
+          alignedBox.x + alignedBox.width > frame.width ||
+          alignedBox.y + alignedBox.height > frame.height) {
+        throw new FaceModelError('capture-quality', 'Keep your whole face comfortably inside the camera frame.');
+      }
+      crops = await faceapi.extractFaces(frame.canvas, [alignedBox]);
+      assertFrame(frame);
+      if (crops.length !== 1 || crops[0].width < 48 || crops[0].height < 48) {
+        throw new FaceModelError('capture-quality', 'The aligned face image is too small.');
+      }
+      raw = await faceapi.nets.faceRecognitionNet.computeFaceDescriptor(crops[0]);
+      assertFrame(frame);
+      if (!(raw instanceof Float32Array) || !isValidFaceDescriptor(raw)) {
         throw new FaceModelError(
           'descriptor-failed',
           'Could not obtain a valid face template. Please try again.',
         );
       }
-
       return {
-        descriptor: toFaceDescriptor(result.descriptor),
+        descriptor: toFaceDescriptor(raw),
         assessment: scan.assessment,
+        timestampMs: frame.timestampMs,
+        mediaTimeMs: frame.mediaTimeMs,
+        modelId: FACE_MODEL_ID,
       };
     } catch (cause) {
       if (cause instanceof FaceModelError) throw cause;
@@ -765,6 +920,12 @@ export function extractSingleFaceDescriptor(
         'descriptor-failed',
         'Could not extract the face template. Please try again.',
       );
+    } finally {
+      if (raw instanceof Float32Array) raw.fill(0);
+      else if (Array.isArray(raw)) {
+        for (const item of raw) if (item instanceof Float32Array) item.fill(0);
+      }
+      releaseCrops(crops);
     }
   });
 }
@@ -803,36 +964,166 @@ export function selectEnrollmentDescriptor(
     );
   }
 
-  const descriptors = samples.map(toFaceDescriptor);
-  const sums = descriptors.map(() => 0);
-  let largestDistance = 0;
+  const descriptors: FaceDescriptor[] = [];
+  try {
+    // Validate every slot, including sparse arrays, before comparing.
+    for (const sample of samples) descriptors.push(toFaceDescriptor(sample));
+    const sums = descriptors.map(() => 0);
+    let largestDistance = 0;
 
-  for (let i = 0; i < descriptors.length; i += 1) {
-    for (let j = i + 1; j < descriptors.length; j += 1) {
-      const distance = faceDescriptorDistance(descriptors[i], descriptors[j]);
-
-      if (distance > maxPairDistance) {
-        throw new FaceModelError(
-          'enrollment-inconsistent',
-          'The face samples are inconsistent. Please capture them again.',
-        );
+    for (let i = 0; i < descriptors.length; i += 1) {
+      for (let j = i + 1; j < descriptors.length; j += 1) {
+        const distance = distanceBetween(descriptors[i], descriptors[j]);
+        if (distance > maxPairDistance) {
+          throw new FaceModelError(
+            'enrollment-inconsistent',
+            'The face samples are inconsistent. Please capture them again.',
+          );
+        }
+        sums[i] += distance;
+        sums[j] += distance;
+        largestDistance = Math.max(largestDistance, distance);
       }
-
-      sums[i] += distance;
-      sums[j] += distance;
-      largestDistance = Math.max(largestDistance, distance);
     }
-  }
 
-  let selectedIndex = 0;
-  for (let i = 1; i < sums.length; i += 1) {
-    if (sums[i] < sums[selectedIndex]) selectedIndex = i;
-  }
+    let selectedIndex = 0;
+    for (let i = 1; i < sums.length; i += 1) {
+      if (sums[i] < sums[selectedIndex]) selectedIndex = i;
+    }
 
-  return {
-    descriptor: new Float32Array(descriptors[selectedIndex]),
-    selectedIndex,
-    sampleCount: descriptors.length,
-    maximumPairDistance: largestDistance,
-  };
+    return {
+      descriptor: new Float32Array(descriptors[selectedIndex]),
+      selectedIndex,
+      sampleCount: descriptors.length,
+      maximumPairDistance: largestDistance,
+    };
+  } finally {
+    for (const descriptor of descriptors) descriptor.fill(0);
+  }
 }
+
+export interface ProbeSelection extends EnrollmentSelection {
+  readonly modelId: typeof FACE_MODEL_ID;
+  readonly durationMs: number;
+}
+
+/**
+ * Select a medoid from three to five consecutive distinct frontal probe
+ * observations taken AFTER completing one liveness attempt. Reject inconsistent
+ * descriptors instead of accepting the closest single match or averaging away
+ * an outlier. The scanner must own these samples, bind them to one challenge,
+ * and erase its input descriptor buffers when done.
+ *
+ * The timestamps only enforce local capture sequencing; they are not trusted
+ * proof for a server. Without calibrated PAD and independent authorization,
+ * this is capture guidance and diagnostic evidence only.
+ */
+export function selectConsistentProbeDescriptor(
+  observations: readonly FaceDescriptorResult[],
+  maxPairDistance = DEFAULT_PROBE_CONSISTENCY_THRESHOLD,
+): ProbeSelection {
+  if (!Array.isArray(observations) || observations.length < 3 || observations.length > 5) {
+    throw new FaceModelError('probe-inconsistent', 'Capture three to five clear, fresh camera images.');
+  }
+  let firstTime = 0;
+  let previousTime = -Infinity;
+  let firstMedia = 0;
+  let previousMedia = -Infinity;
+  const descriptors: FaceDescriptor[] = [];
+  for (const observation of observations) {
+    if (!observation || observation.modelId !== FACE_MODEL_ID ||
+        observation.assessment?.code !== 'ready' || observation.assessment.faceCount !== 1 ||
+        !isFrontal(observation.assessment.metrics) ||
+        !isValidFaceDescriptor(observation.descriptor) ||
+        !Number.isFinite(observation.timestampMs) || observation.timestampMs < 0 ||
+        !Number.isFinite(observation.mediaTimeMs) || observation.mediaTimeMs < 0 ||
+        observation.timestampMs - previousTime < 100 ||
+        observation.mediaTimeMs - previousMedia < 100 ||
+        (descriptors.length > 0 &&
+          (observation.timestampMs - previousTime > 1800 ||
+           observation.mediaTimeMs - previousMedia > 1800))) {
+      throw new FaceModelError('probe-inconsistent', 'Hold still for distinct, consecutive, clear camera images.');
+    }
+    if (descriptors.length === 0) {
+      firstTime = observation.timestampMs;
+      firstMedia = observation.mediaTimeMs;
+    }
+    previousTime = observation.timestampMs;
+    previousMedia = observation.mediaTimeMs;
+    descriptors.push(observation.descriptor);
+  }
+
+  const durationMs = previousTime - firstTime;
+  const mediaDuration = previousMedia - firstMedia;
+  if (durationMs > 6000 || mediaDuration > 6000) {
+    throw new FaceModelError('probe-inconsistent', 'Face capture took too long. Please start a new attempt.');
+  }
+
+  try {
+    return { ...selectEnrollmentDescriptor(descriptors, maxPairDistance), modelId: FACE_MODEL_ID, durationMs };
+  } catch (error) {
+    if (error instanceof FaceModelError && error.code === 'enrollment-inconsistent') {
+      throw new FaceModelError('probe-inconsistent', 'Face appearance was inconsistent between camera images.');
+    }
+    throw error;
+  }
+}
+
+export type FaceConsensusComparison =
+  | {
+      readonly valid: true;
+      readonly matched: boolean;
+      readonly maximumDistance: number;
+      readonly sampleCount: number;
+      readonly threshold: number;
+    }
+  | {
+      readonly valid: false;
+      readonly matched: false;
+      readonly maximumDistance: null;
+      readonly sampleCount: number;
+      readonly threshold: number;
+      readonly message: string;
+    };
+
+/**
+ * Compare every suitable probe against ONE already-authorized enrolled
+ * template. No searching against a roster, no confidence percentage, and no
+ * automatic attendance decision. Require same model identifier explicitly.
+ * In deployment the authoritative comparison and role scope belong server-side.
+ */
+export function compareFaceConsensus(
+  observations: readonly FaceDescriptorResult[],
+  enrolled: unknown,
+  enrolledModelId: string,
+  threshold = DEFAULT_FACE_MATCH_THRESHOLD,
+): FaceConsensusComparison {
+  if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 1) {
+    throw new FaceModelError('invalid-descriptor', 'Invalid comparison threshold.');
+  }
+  const sampleCount = Array.isArray(observations) ? observations.length : 0;
+  if (enrolledModelId !== FACE_MODEL_ID || !isValidFaceDescriptor(enrolled)) {
+    return { valid: false, matched: false, maximumDistance: null, sampleCount,
+      threshold, message: 'The enrolled face template uses an incompatible model or is invalid.' };
+  }
+  let selection: ProbeSelection;
+  try {
+    selection = selectConsistentProbeDescriptor(observations);
+  } catch (cause) {
+    if (cause instanceof FaceModelError) {
+      return { valid: false, matched: false, maximumDistance: null, sampleCount,
+        threshold, message: cause.message };
+    }
+    throw cause;
+  }
+  try {
+    let maximumDistance = 0;
+    for (const observation of observations) {
+      maximumDistance = Math.max(maximumDistance, faceDescriptorDistance(observation.descriptor, enrolled));
+    }
+    return { valid: true, matched: maximumDistance <= threshold, maximumDistance, sampleCount, threshold };
+  } finally {
+    selection.descriptor.fill(0);
+  }
+}
+

@@ -1,10 +1,15 @@
 /**
  * PSS Trust — active face-liveness challenge engine.
  *
- * Uses the existing face-api.js 68-point landmark model. No new dependencies,
- * API keys, image uploads, or network calls. Pass detections from
- * detectAllFaces(video, options).withFaceLandmarks(), using the original,
- * unmirrored video dimensions.
+ * Dependency-free TypeScript; works with any detector adapted to the
+ * conventional 68-point topology used by the existing scanner. No paid
+ * services, API keys, image uploads, or network calls. Pass actual fresh
+ * camera observations in the original, unmirrored image coordinates.
+ *
+ * Improvements: dual-clock evidence holds, face-geometry continuity,
+ * bounded luminance/clipping checks, individualized eye calibration,
+ * bilateral blink timing and corroborated forward/return scale changes.
+ * No identity matching is performed here.
  *
  * This is a client-side capture-quality and challenge component, NOT an
  * independently evaluated presentation-attack detection (PAD) model. It does
@@ -82,6 +87,9 @@ export interface CaptureQuality {
   readonly meanLuminance: number; // 0–255
   readonly contrast: number; // standard deviation of luminance, in 0–255 units
   readonly edgeDetail: number; // mean sampled neighbour difference
+  /** Optional fraction of sampled luminance values near black/white (0–1). */
+  readonly darkFraction?: number;
+  readonly brightFraction?: number;
 }
 
 export interface LivenessFrame {
@@ -255,6 +263,14 @@ const RETURN_PROMPTS: Record<LivenessChallenge, string> = {
   'move-closer': 'Return to your original distance and look straight ahead.',
 };
 
+// Conservative pilot settings. These are capture heuristics, not biometric
+// operating points. Tune only with representative, consented device testing.
+const MAX_EVIDENCE_GAP_MS = 1000;
+const MAX_CENTER_JUMP = 0.24;
+const MAX_ADJACENT_SCALE_RATIO = 1.65;
+const MAX_DARK_FRACTION = 0.65;
+const MAX_BRIGHT_FRACTION = 0.50;
+
 const ALL_CHALLENGES: readonly LivenessChallenge[] = [
   'blink',
   'turn-left',
@@ -286,7 +302,8 @@ function median(numbers: readonly number[]): number {
  * mean of the two vertical distances divided by horizontal eye width.
  */
 export function eyeAspectRatio(eye: readonly LandmarkPoint[]): number | null {
-  if (eye.length !== 6 || eye.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
+  if (!Array.isArray(eye) || eye.length !== 6 ||
+      Array.from(eye).some((p) => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
     return null;
   }
 
@@ -311,23 +328,31 @@ export function measureCaptureQuality(
   if (
     !Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
     width < 4 || height < 4 ||
-    rgba.length < width * height * 4
+    !Number.isSafeInteger(width * height * 4) ||
+    !rgba || rgba.length < width * height * 4
   ) {
     return null;
   }
 
-  const stride = Math.max(1, Math.floor(Math.max(width, height) / 64));
+  // At most roughly 64 x 64 observations, even for a large camera crop.
+  const stride = Math.max(1, Math.ceil(Math.max(width, height) / 64));
   let sum = 0;
   let sumSquared = 0;
   let count = 0;
   let edges = 0;
   let edgeCount = 0;
+  let dark = 0;
+  let bright = 0;
 
   const luma = (x: number, y: number): number => {
     const offset = (y * width + x) * 4;
-    return rgba[offset] * 0.2126 +
-      rgba[offset + 1] * 0.7152 +
-      rgba[offset + 2] * 0.0722;
+    const r = rgba[offset];
+    const g = rgba[offset + 1];
+    const b = rgba[offset + 2];
+    if (![r, g, b].every((v) => Number.isFinite(v) && v >= 0 && v <= 255)) {
+      return NaN;
+    }
+    return r * 0.2126 + g * 0.7152 + b * 0.0722;
   };
 
   for (let y = 0; y < height; y += stride) {
@@ -337,6 +362,8 @@ export function measureCaptureQuality(
       sum += value;
       sumSquared += value * value;
       count += 1;
+      if (value <= 12) dark += 1;
+      if (value >= 250) bright += 1;
 
       if (x >= stride) {
         edges += Math.abs(value - luma(x - stride, y));
@@ -354,6 +381,8 @@ export function measureCaptureQuality(
     meanLuminance,
     contrast: Math.sqrt(Math.max(0, sumSquared / count - meanLuminance ** 2)),
     edgeDetail: edgeCount ? edges / edgeCount : 0,
+    darkFraction: dark / count,
+    brightFraction: bright / count,
   };
 }
 
@@ -377,7 +406,7 @@ export function assessFaceFrame(
 
   if (
     !Array.isArray(frame.faces) ||
-    !Number.isFinite(frame.width) || !Number.isFinite(frame.height) ||
+    !Number.isSafeInteger(frame.width) || !Number.isSafeInteger(frame.height) ||
     frame.width < 1 || frame.height < 1
   ) {
     return assessment('invalid-frame', count);
@@ -421,8 +450,15 @@ export function assessFaceFrame(
   }
 
   const points = face.landmarks?.positions;
-  if (!points || points.length !== 68 ||
-      points.some((p) => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
+  if (!Array.isArray(points) || points.length !== 68 ||
+      Array.from(points).some((p) => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y) ||
+        p.x < 0 || p.x > frame.width || p.y < 0 || p.y > frame.height ||
+        // A detector box can be tighter than the landmarks; allow generous
+        // padding, but reject unrelated/out-of-frame landmark coordinates.
+        p.x < box.x - box.width * 0.20 ||
+        p.x > box.x + box.width * 1.20 ||
+        p.y < box.y - box.height * 0.20 ||
+        p.y > box.y + box.height * 1.20)) {
     return assessment('invalid-landmarks', count);
   }
 
@@ -456,6 +492,15 @@ export function assessFaceFrame(
     (noseTip.y - eyeMid.y) * eyeAxisY
   );
 
+  // In a plausible upright face the nose lies below the eye axis. This
+  // catches grossly invalid, swapped or misaligned landmark observations.
+  const noseBelowEyes = (-(noseTip.x - eyeMid.x) * eyeAxisY +
+    (noseTip.y - eyeMid.y) * eyeAxisX) / interEye;
+  if (noseBelowEyes < 0.10 || noseBelowEyes > 1.8 ||
+      Math.abs(noseAlongEyeAxis / interEye) > 0.85) {
+    return assessment('invalid-landmarks', count);
+  }
+
   const metrics: FaceMetrics = {
     detectorConfidence: score,
     imageLeftEyeEAR: aIsImageLeft ? aEAR : bEAR,
@@ -478,13 +523,18 @@ export function assessFaceFrame(
   if (quality) {
     if (![quality.meanLuminance, quality.contrast, quality.edgeDetail].every(Number.isFinite) ||
         quality.meanLuminance < 0 || quality.meanLuminance > 255 ||
-        quality.contrast < 0 || quality.edgeDetail < 0) {
+        quality.contrast < 0 || quality.edgeDetail < 0 ||
+        [quality.darkFraction, quality.brightFraction].some((v) =>
+          v !== undefined && (!Number.isFinite(v) || v < 0 || v > 1)) ||
+        (quality.darkFraction ?? 0) + (quality.brightFraction ?? 0) > 1.000001) {
       return assessment('invalid-frame', count, metrics);
     }
-    if (quality.meanLuminance < config.minMeanLuminance) {
+    if (quality.meanLuminance < config.minMeanLuminance ||
+        (quality.darkFraction ?? 0) >= MAX_DARK_FRACTION) {
       return assessment('low-light', count, metrics);
     }
-    if (quality.meanLuminance > config.maxMeanLuminance) {
+    if (quality.meanLuminance > config.maxMeanLuminance ||
+        (quality.brightFraction ?? 0) >= MAX_BRIGHT_FRACTION) {
       return assessment('overexposed', count, metrics);
     }
     if (quality.contrast < config.minContrast || quality.edgeDetail < config.minEdgeDetail) {
@@ -530,7 +580,7 @@ export function createRandomChallengePlan(): LivenessChallenge[] {
 function validatePlan(plan: readonly LivenessChallenge[]): LivenessChallenge[] {
   if (
     !Array.isArray(plan) || plan.length < 2 || plan.length > 5 ||
-    plan.some((item) => !ALL_CHALLENGES.includes(item)) ||
+    Array.from(plan).some((item) => !ALL_CHALLENGES.includes(item)) ||
     !plan.includes('blink') ||
     !plan.some((item) => item === 'turn-left' || item === 'turn-right')
   ) {
@@ -572,11 +622,14 @@ interface Baseline {
   readonly rightEAR: number;
   readonly yaw: number;
   readonly scale: number;
+  readonly widthRatio: number;
+  readonly heightRatio: number;
 }
 
 interface CalibrationSample {
   readonly metrics: FaceMetrics;
   readonly time: number;
+  readonly mediaTime: number | null;
 }
 
 /**
@@ -599,7 +652,11 @@ export class FaceLivenessSession {
   private lastAt: number | null = null;
   private lastMediaAt: number | null = null;
   private lastValidAt: number | null = null;
+  private lastReadyMetrics: FaceMetrics | null = null;
+  private frameDimensions: { width: number; height: number } | null = null;
+  private usesMediaClock: boolean | null = null;
   private holdSince: number | null = null;
+  private holdMediaSince: number | null = null;
   private holdCount = 0;
   private actionAt: number | null = null;
   private latestAssessment: FaceAssessment = assessment('no-face', 0);
@@ -674,6 +731,24 @@ export class FaceLivenessSession {
       return this.fail('challenge-timeout');
     }
 
+    // A camera may rotate or restart. Keep one coordinate and timing system
+    // for the whole plan rather than carrying a challenge across streams.
+    if (!Number.isSafeInteger(frame.width) || !Number.isSafeInteger(frame.height) ||
+        frame.width < 1 || frame.height < 1) {
+      return this.fail('invalid-frame');
+    }
+    if (this.frameDimensions &&
+        (this.frameDimensions.width !== frame.width ||
+         this.frameDimensions.height !== frame.height)) {
+      return this.fail('camera-restarted');
+    }
+    this.frameDimensions ??= { width: frame.width, height: frame.height };
+    const hasMediaTime = frame.mediaTimeMs !== undefined;
+    if (this.usesMediaClock !== null && this.usesMediaClock !== hasMediaTime) {
+      return this.fail('invalid-frame');
+    }
+    this.usesMediaClock = hasMediaTime;
+
     if (frame.mediaTimeMs !== undefined &&
         (!Number.isFinite(frame.mediaTimeMs) || frame.mediaTimeMs < 0)) {
       return this.fail('invalid-frame');
@@ -703,7 +778,10 @@ export class FaceLivenessSession {
       return this.getProgress();
     }
 
-    const frameGap = this.lastAt === null ? 0 : now - this.lastAt;
+    const wallGap = this.lastAt === null ? 0 : now - this.lastAt;
+    const mediaGap = frame.mediaTimeMs !== undefined && this.lastMediaAt !== null
+      ? frame.mediaTimeMs - this.lastMediaAt : wallGap;
+    const frameGap = Math.max(wallGap, mediaGap);
     this.lastAt = now;
     if (frame.mediaTimeMs !== undefined) this.lastMediaAt = frame.mediaTimeMs;
 
@@ -711,6 +789,18 @@ export class FaceLivenessSession {
       if (this.status === 'challenge') return this.fail('tracking-lost');
       this.samples = [];
       this.clearHold();
+    }
+
+    // Two distant observations do not establish continuous eye closure,
+    // head position or movement. Restart the current step on a sparse gap.
+    if (frameGap > Math.min(MAX_EVIDENCE_GAP_MS, this.config.maxFrameGapMs)) {
+      this.samples = [];
+      this.clearHold();
+      this.actionAt = null;
+      if (this.status === 'challenge') this.phase = 'prepare';
+      // Especially after a completed step, do not accept a new capture after
+      // long loss of continuity. A new session is required.
+      if (this.completed.length > 0) return this.fail('tracking-lost');
     }
 
     const result = assessFaceFrame(frame, this.config);
@@ -741,6 +831,26 @@ export class FaceLivenessSession {
       return this.fail('tracking-lost');
     }
 
+    // Track only derived geometry, not images or identity descriptors.
+    // An abrupt position/scale discontinuity is not a verified continuous
+    // capture. This is not identity tracking: similarly positioned people
+    // can still have similar geometry.
+    const previous = this.lastReadyMetrics;
+    if (previous) {
+      const m = result.metrics;
+      const centerJump = Math.hypot(m.centerX - previous.centerX, m.centerY - previous.centerY);
+      const scaleRatio = m.relativeFaceScale / previous.relativeFaceScale;
+      const widthRatio = m.faceWidthRatio / previous.faceWidthRatio;
+      if (centerJump > MAX_CENTER_JUMP ||
+          scaleRatio > MAX_ADJACENT_SCALE_RATIO ||
+          scaleRatio < 1 / MAX_ADJACENT_SCALE_RATIO ||
+          widthRatio > MAX_ADJACENT_SCALE_RATIO ||
+          widthRatio < 1 / MAX_ADJACENT_SCALE_RATIO) {
+        if (this.status === 'challenge') return this.fail('tracking-lost');
+        this.samples = [];
+      }
+    }
+    this.lastReadyMetrics = result.metrics;
     this.lastValidAt = now;
 
     if (this.status === 'calibrating') {
@@ -759,7 +869,9 @@ export class FaceLivenessSession {
       metrics.imageLeftEyeEAR < cfg.minOpenEAR ||
       metrics.imageRightEyeEAR < cfg.minOpenEAR ||
       metrics.imageLeftEyeEAR > cfg.maxOpenEAR ||
-      metrics.imageRightEyeEAR > cfg.maxOpenEAR
+      metrics.imageRightEyeEAR > cfg.maxOpenEAR ||
+      Math.max(metrics.imageLeftEyeEAR, metrics.imageRightEyeEAR) /
+        Math.min(metrics.imageLeftEyeEAR, metrics.imageRightEyeEAR) > 2.25
     ) {
       this.samples = [];
       this.prompt = 'Keep both eyes naturally open and look at the camera.';
@@ -778,7 +890,7 @@ export class FaceLivenessSession {
       return;
     }
 
-    this.samples.push({ metrics, time: now });
+    this.samples.push({ metrics, time: now, mediaTime: this.lastMediaAt });
     // Keep enough observations to cover the minimum calibration hold time
     // even on fast camera/device combinations.
     const windowLimit = 120;
@@ -789,21 +901,31 @@ export class FaceLivenessSession {
     const scale = sampleMetrics.map((sample) => sample.relativeFaceScale);
     const left = sampleMetrics.map((sample) => sample.imageLeftEyeEAR);
     const right = sampleMetrics.map((sample) => sample.imageRightEyeEAR);
+    const widths = sampleMetrics.map((sample) => sample.faceWidthRatio);
+    const heights = sampleMetrics.map((sample) => sample.faceHeightRatio);
+    const centersX = sampleMetrics.map((sample) => sample.centerX);
+    const centersY = sampleMetrics.map((sample) => sample.centerY);
 
     const consistent =
       Math.max(...yaw) - Math.min(...yaw) <= 0.08 &&
       Math.max(...scale) / Math.min(...scale) <= 1.16 &&
+      Math.max(...widths) / Math.min(...widths) <= 1.18 &&
+      Math.max(...heights) / Math.min(...heights) <= 1.18 &&
+      Math.max(...centersX) - Math.min(...centersX) <= 0.10 &&
+      Math.max(...centersY) - Math.min(...centersY) <= 0.10 &&
       Math.max(...left) - Math.min(...left) <= 0.09 &&
       Math.max(...right) - Math.min(...right) <= 0.09;
 
     if (!consistent) {
-      this.samples = [{ metrics, time: now }];
+      this.samples = [{ metrics, time: now, mediaTime: this.lastMediaAt }];
       this.prompt = 'Hold still and look straight ahead for a moment.';
       return;
     }
 
+    const first = this.samples[0];
+    const calibrationElapsed = this.evidenceElapsed(now, first.time, first.mediaTime);
     if (this.samples.length < cfg.calibrationSamples ||
-        now - this.samples[0].time < cfg.calibrationHoldMs) {
+        calibrationElapsed < cfg.calibrationHoldMs) {
       this.prompt = 'Hold still while we position your face.';
       return;
     }
@@ -813,6 +935,8 @@ export class FaceLivenessSession {
       rightEAR: median(right),
       yaw: median(yaw),
       scale: median(scale),
+      widthRatio: median(widths),
+      heightRatio: median(heights),
     };
     this.samples = [];
     this.status = 'challenge';
@@ -834,18 +958,24 @@ export class FaceLivenessSession {
     const yawDelta = metrics.yawProxy - base.yaw;
     const scaleRatio = metrics.relativeFaceScale / base.scale;
     const neutralYaw = Math.abs(yawDelta) <= cfg.neutralYawTolerance;
-    const neutralScale = Math.abs(scaleRatio - 1) <= cfg.neutralScaleTolerance;
+    const boxWidthRatio = metrics.faceWidthRatio / base.widthRatio;
+    const boxHeightRatio = metrics.faceHeightRatio / base.heightRatio;
+    const boxTolerance = Math.max(0.20, cfg.neutralScaleTolerance * 1.5);
+    const neutralScale = Math.abs(scaleRatio - 1) <= cfg.neutralScaleTolerance &&
+      Math.abs(boxWidthRatio - 1) <= boxTolerance &&
+      Math.abs(boxHeightRatio - 1) <= boxTolerance;
     const eyesOpen =
       metrics.imageLeftEyeEAR >= base.leftEAR * cfg.blinkReopenRatio &&
       metrics.imageRightEyeEAR >= base.rightEAR * cfg.blinkReopenRatio;
     const eyesClosed =
       metrics.imageLeftEyeEAR <= base.leftEAR * cfg.blinkClosedRatio &&
       metrics.imageRightEyeEAR <= base.rightEAR * cfg.blinkClosedRatio;
-    const neutral = neutralYaw && neutralScale && eyesOpen;
+    const neutral = neutralYaw && neutralScale && eyesOpen &&
+      Math.abs(metrics.rollDegrees) <= Math.min(15, cfg.maxRollDegrees);
 
     if (this.phase === 'prepare') {
       this.prompt = 'Look straight ahead and keep both eyes open.';
-      if (this.hold(neutral, now, cfg.neutralHoldMs)) {
+      if (this.hold(neutral, now, cfg.neutralHoldMs, 3)) {
         this.phase = 'action';
         this.clearHold();
         this.prompt = ACTION_PROMPTS[challenge];
@@ -857,6 +987,23 @@ export class FaceLivenessSession {
       this.prompt = ACTION_PROMPTS[challenge];
       let action = false;
       let holdMs = cfg.actionHoldMs;
+
+      // Time the closure starting at the first observed non-open pose, not
+      // after the closed-eye hold has already elapsed. A wink is not a blink.
+      if (challenge === 'blink') {
+        if (eyesOpen) {
+          this.actionAt = null;
+        } else {
+          this.actionAt ??= now;
+          if (now - this.actionAt > cfg.maxEyeClosureMs) {
+            this.phase = 'prepare';
+            this.actionAt = null;
+            this.clearHold();
+            this.prompt = 'Open both eyes, then try the blink challenge again.';
+            return;
+          }
+        }
+      }
 
       switch (challenge) {
         case 'blink':
@@ -874,12 +1021,17 @@ export class FaceLivenessSession {
           break;
         case 'move-closer':
           // Perspective/size change is only a movement signal, NOT true depth.
-          action = neutralYaw && eyesOpen && scaleRatio >= cfg.closerScaleRatio;
+          // Corroborate increased inter-eye scale with detector-box size,
+          // rather than counting a change in landmark spacing alone.
+          const requiredBoxRatio = 1 + (cfg.closerScaleRatio - 1) * 0.55;
+          action = neutralYaw && eyesOpen && scaleRatio >= cfg.closerScaleRatio &&
+            boxWidthRatio >= requiredBoxRatio && boxHeightRatio >= requiredBoxRatio &&
+            Math.abs(metrics.rollDegrees) <= Math.min(15, cfg.maxRollDegrees);
           break;
       }
 
-      if (this.hold(action, now, holdMs)) {
-        this.actionAt = this.holdSince ?? now;
+      if (this.hold(action, now, holdMs, challenge === 'blink' ? 2 : 3)) {
+        if (challenge !== 'blink') this.actionAt = this.holdSince ?? now;
         this.phase = 'return';
         this.clearHold();
         this.prompt = RETURN_PROMPTS[challenge];
@@ -906,8 +1058,8 @@ export class FaceLivenessSession {
     if (challenge === 'blink' && eyesOpen) this.actionAt = null;
 
     // Require a return to a neutral pose for every action, including reopening
-    // both eyes after a blink. At least two distinct frames must support a hold.
-    if (this.hold(neutral, now, cfg.neutralHoldMs)) {
+    // both eyes after a blink. Three distinct frames must support a return hold.
+    if (this.hold(neutral, now, cfg.neutralHoldMs, 3)) {
       this.completed.push(challenge);
       this.index += 1;
       this.actionAt = null;
@@ -917,6 +1069,7 @@ export class FaceLivenessSession {
         this.status = 'complete';
         this.stepAt = null;
         this.baseline = null;
+        this.lastReadyMetrics = null;
         this.prompt = 'Capture challenges completed. Continue to independent face verification.';
       } else {
         this.phase = 'prepare';
@@ -926,23 +1079,37 @@ export class FaceLivenessSession {
     }
   }
 
-  /** Require consecutive fresh observations as well as elapsed hold time. */
-  private hold(condition: boolean, now: number, minimumMs: number): boolean {
+  /**
+   * Count only elapsed time supported by both clocks, when a media clock
+   * exists. Slow-decoding or repeated media must not inflate evidence.
+   * These are client observations, not cryptographically trusted timestamps.
+   */
+  private evidenceElapsed(now: number, since: number, mediaSince: number | null): number {
+    const wallElapsed = Math.max(0, now - since);
+    if (mediaSince === null || this.lastMediaAt === null) return wallElapsed;
+    return Math.min(wallElapsed, Math.max(0, this.lastMediaAt - mediaSince));
+  }
+
+  /** Consecutive fresh observations and real elapsed hold time are required. */
+  private hold(condition: boolean, now: number, minimumMs: number, minimumFrames: number): boolean {
     if (!condition) {
       this.clearHold();
       return false;
     }
     if (this.holdSince === null) {
       this.holdSince = now;
+      this.holdMediaSince = this.lastMediaAt;
       this.holdCount = 1;
       return false;
     }
     this.holdCount += 1;
-    return this.holdCount >= 2 && now - this.holdSince >= minimumMs;
+    return this.holdCount >= minimumFrames &&
+      this.evidenceElapsed(now, this.holdSince, this.holdMediaSince) >= minimumMs;
   }
 
   private clearHold(): void {
     this.holdSince = null;
+    this.holdMediaSince = null;
     this.holdCount = 0;
   }
 
@@ -952,6 +1119,7 @@ export class FaceLivenessSession {
     this.prompt = FAILURE_PROMPTS[reason];
     this.baseline = null;
     this.samples = [];
+    this.lastReadyMetrics = null;
     this.actionAt = null;
     this.clearHold();
     return this.getProgress();
@@ -964,3 +1132,4 @@ export function createFaceLivenessSession(
 ): FaceLivenessSession {
   return new FaceLivenessSession(options);
 }
+

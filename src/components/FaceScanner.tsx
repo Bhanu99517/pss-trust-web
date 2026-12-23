@@ -2,7 +2,13 @@
  * PSS Trust - shared camera capture UI for registration and attendance.
  *
  * Place this file at src/components/FaceScanner.tsx and the shared helpers
- * at src/utils/faceLiveness.ts and src/utils/faceModels.ts.
+ * at src/lib/faceLiveness.ts and src/lib/faceModels.ts.
+ * No additional dependencies beyond the previously installed local runtime.
+ *
+ * After a successful active challenge, capture THREE distinct, frontal,
+ * quality-checked frames. Select their medoid only if every pair agrees.
+ * The capture is still an untrusted client observation, not proof of identity,
+ * and must not be used to enable attendance or compare legacy model templates.
  *
  * This is an active capture-check component, NOT an authentication service.
  * It does not perform independent presentation-attack detection, measure
@@ -23,9 +29,12 @@ import {
   createFaceLivenessSession,
   type LivenessChallenge,
   type LivenessProgress,
+  type FaceMetrics,
 } from '../lib/faceLiveness.ts';
 import {
   captureVideoFrame,
+  FACE_MODEL_ID,
+  selectConsistentProbeDescriptor,
   clearCapturedFrame,
   extractSingleFaceDescriptor,
   FaceModelError,
@@ -35,6 +44,7 @@ import {
   subscribeFaceModelStatus,
   type CapturedFaceFrame,
   type FaceDescriptor,
+  type FaceDescriptorResult,
 } from '../lib/faceModels.ts';
 
 export type FaceScannerPurpose = 'enrollment' | 'attendance';
@@ -55,6 +65,11 @@ export interface FaceScannerResult {
   readonly durationMs: number;
   readonly challengeId: string | null;
   readonly captureChecks: 'completed';
+  /** Metadata for the next integration step. Not a signed server assertion. */
+  readonly modelId: typeof FACE_MODEL_ID;
+  readonly sampleCount: number;
+  readonly maximumPairDistance: number;
+  readonly sampleDurationMs: number;
 }
 
 export interface FaceScannerProps {
@@ -87,6 +102,17 @@ type ScannerPhase =
   | 'complete'
   | 'error';
 
+type Probe = { observation: FaceDescriptorResult; photo: Blob | null };
+type ProbeCapture = {
+  startedAt: number;
+  anchorMediaTime: number;
+  anchor: FaceMetrics;
+  width: number;
+  height: number;
+  completion: LivenessProgress;
+  samples: Probe[];
+};
+
 type Attempt = {
   cancelled: boolean;
   stream: MediaStream | null;
@@ -98,11 +124,26 @@ type Attempt = {
   onComplete: FaceScannerProps['onComplete'];
   capturePhoto: boolean;
   cameraDeadline: number;
+  captureDeadline: number;
+  frame: CapturedFaceFrame | null;
+  frameCallbackVideo: HTMLVideoElement | null;
+  frameCallbackId: number | null;
+  decodedMediaTime: number | null;
+  decodedFrames: boolean;
+  probes: ProbeCapture | null;
+  delivering: boolean;
+  purpose: FaceScannerPurpose;
   lastMediaTime: number | null;
   lastFreshAt: number;
 };
 
 const FRAME_INTERVAL_MS = 85;
+const PROBE_COUNT = 3;
+const PROBE_INTERVAL_MS = 160;
+const PROBE_MAX_GAP_MS = 1800;
+const PROBE_TIMEOUT_MS = 6000;
+const MAX_PHOTO_BYTES = 1024 * 1024;
+const DELIVERY_TIMEOUT_MS = 30000;
 const CAMERA_READY_TIMEOUT_MS = 10_000;
 const STALE_FRAME_TIMEOUT_MS = 3_000;
 const CAPTURE_TIMEOUT_MS = 85_000;
@@ -119,6 +160,26 @@ function stopStream(stream: MediaStream | null): void {
   stream?.getTracks().forEach((track) => track.stop());
 }
 
+function releaseProbes(attempt: Attempt): void {
+  if (!attempt.probes) return;
+  for (const sample of attempt.probes.samples) {
+    sample.observation.descriptor.fill(0);
+    sample.photo = null;
+  }
+  attempt.probes.samples.length = 0;
+  attempt.probes = null;
+}
+
+/** Geometry continuity is a rejection heuristic, not identity tracking. */
+function consistentGeometry(anchor: FaceMetrics, next: FaceMetrics | null): boolean {
+  if (!next) return false;
+  const scale = next.relativeFaceScale / anchor.relativeFaceScale;
+  const width = next.faceWidthRatio / anchor.faceWidthRatio;
+  return Math.hypot(next.centerX - anchor.centerX, next.centerY - anchor.centerY) <= 0.09 &&
+    scale >= 0.80 && scale <= 1.25 &&
+    width >= 0.80 && width <= 1.25;
+}
+
 function stopAttemptCamera(attempt: Attempt, video: HTMLVideoElement | null): void {
   if (attempt.timer !== null) {
     window.clearTimeout(attempt.timer);
@@ -128,12 +189,23 @@ function stopAttemptCamera(attempt: Attempt, video: HTMLVideoElement | null): vo
     window.clearTimeout(attempt.watchdog);
     attempt.watchdog = null;
   }
+  if (attempt.frameCallbackId !== null && attempt.frameCallbackVideo) {
+    try {
+      attempt.frameCallbackVideo.cancelVideoFrameCallback(attempt.frameCallbackId);
+    } catch { /* Camera cleanup must continue even if cancellation fails. */ }
+  }
+  attempt.frameCallbackId = null;
+  attempt.frameCallbackVideo = null;
+  attempt.decodedMediaTime = null;
   if (video && attempt.stream && video.srcObject === attempt.stream) {
     video.pause();
     video.srcObject = null;
   }
   stopStream(attempt.stream);
   attempt.stream = null;
+  clearCapturedFrame(attempt.frame);
+  attempt.frame = null;
+  releaseProbes(attempt);
 }
 
 function cameraErrorMessage(error: unknown): string {
@@ -167,7 +239,7 @@ function canvasToJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     try {
       canvas.toBlob((blob) => {
-        if (blob && blob.type === 'image/jpeg' && blob.size > 0) {
+        if (blob && blob.type === 'image/jpeg' && blob.size > 0 && blob.size <= MAX_PHOTO_BYTES) {
           resolve(blob);
         } else {
           reject(new FaceModelError('capture-failed', 'Could not prepare the final photo.'));
@@ -202,26 +274,45 @@ export default function FaceScanner({
   const [consented, setConsented] = useState(false);
   const [requestingChallenge, setRequestingChallenge] = useState(false);
   const [usedChallengeId, setUsedChallengeId] = useState<string | null>(null);
+  const [probeCount, setProbeCount] = useState(0);
+  // Compare the values rather than object identity (parents may recreate props).
+  const challengeKey = challenge ? JSON.stringify([challenge.id, challenge.expiresAt, challenge.challenges]) : null;
 
   useEffect(() => {
     mountedRef.current = true;
     const unsubscribe = subscribeFaceModelStatus(setModelStatus);
     const onVisibilityChange = () => {
       const attempt = attemptRef.current;
-      if (!isPageHidden() || !attempt?.stream) return;
+      if (!isPageHidden() || !attempt || attempt.delivering) return;
       attempt.cancelled = true;
       attemptRef.current = null;
       stopAttemptCamera(attempt, videoRef.current);
       setPhase('error');
       setError('The camera was stopped because you left this page. Start a new capture when you are ready.');
       setConsented(false);
+      setProbeCount(0);
+    };
+    const onPageHide = () => {
+      const attempt = attemptRef.current;
+      if (!attempt || attempt.delivering) return;
+      attempt.cancelled = true;
+      attemptRef.current = null;
+      stopAttemptCamera(attempt, videoRef.current);
+      if (mountedRef.current) {
+        setPhase('error');
+        setError('Camera capture was interrupted. Start a new capture.');
+        setConsented(false);
+        setProbeCount(0);
+      }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
 
     return () => {
       mountedRef.current = false;
       unsubscribe();
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
       const attempt = attemptRef.current;
       if (attempt) {
         attempt.cancelled = true;
@@ -230,6 +321,27 @@ export default function FaceScanner({
       }
     };
   }, []);
+
+  // If the parent changes the challenge, purpose or photo authorization,
+  // discard the previous active capture rather than delivering it to a new flow.
+  // The parent must also remount by student/sample key as documented above.
+  useEffect(() => {
+    const attempt = attemptRef.current;
+    if (!attempt) { setConsented(false); return; }
+    if (attempt.delivering) return;
+    const oldKey = attempt.challenge
+      ? JSON.stringify([attempt.challenge.id, attempt.challenge.expiresAt, attempt.challenge.challenges])
+      : null;
+    if (oldKey === challengeKey && attempt.purpose === purpose && attempt.capturePhoto === capturePhoto) return;
+    attempt.cancelled = true;
+    attemptRef.current = null;
+    stopAttemptCamera(attempt, videoRef.current);
+    setPhase('error');
+    setError('The capture instructions changed. Start a fresh capture.');
+    setConsented(false);
+    setProgress(null);
+    setProbeCount(0);
+  }, [challengeKey, purpose, capturePhoto]);
 
   function isCurrent(attempt: Attempt): boolean {
     return mountedRef.current && !attempt.cancelled && attemptRef.current === attempt;
@@ -245,6 +357,7 @@ export default function FaceScanner({
     if (reset && mountedRef.current) {
       setPhase('idle');
       setProgress(null);
+      setProbeCount(0);
       setError('');
       setConsented(false);
     }
@@ -254,13 +367,19 @@ export default function FaceScanner({
     if (!isCurrent(attempt)) return;
     cancelCapture(false);
     setError(message);
+    setProbeCount(0);
     setPhase('error');
     setConsented(false);
   }
 
   function setWatchdog(attempt: Attempt, timeoutMs: number, message: string): void {
     if (attempt.watchdog !== null) window.clearTimeout(attempt.watchdog);
-    attempt.watchdog = window.setTimeout(() => fail(attempt, message), timeoutMs);
+    const expiryDelay = attempt.challenge && !attempt.delivering
+      ? Math.max(0, attempt.challenge.expiresAt - Date.now()) : Infinity;
+    const delay = Math.min(timeoutMs, expiryDelay);
+    const timeoutMessage = expiryDelay <= timeoutMs
+      ? 'This verification challenge expired. Request a fresh challenge.' : message;
+    attempt.watchdog = window.setTimeout(() => fail(attempt, timeoutMessage), delay);
   }
 
   function expired(attempt: Attempt): boolean {
@@ -278,26 +397,44 @@ export default function FaceScanner({
   async function scanNextFrame(attempt: Attempt): Promise<void> {
     if (!isCurrent(attempt)) return;
     const video = videoRef.current;
-
-    if (expired(attempt)) {
-      fail(attempt, 'This verification challenge expired. Request a fresh challenge.');
+    if (isPageHidden() || expired(attempt)) {
+      fail(attempt, 'Capture was interrupted or the challenge expired. Start a fresh capture.');
       return;
     }
-    if (!video || !attempt.stream ||
+    if (!video || !attempt.stream || video.srcObject !== attempt.stream ||
         !attempt.stream.getVideoTracks().some((track) => track.readyState === 'live')) {
       fail(attempt, 'The camera has stopped. Start a new capture.');
       return;
     }
 
     const now = performance.now();
+    const probes = attempt.probes;
+    if (now >= attempt.captureDeadline || (probes && now - probes.startedAt >= PROBE_TIMEOUT_MS)) {
+      fail(attempt, 'The capture took too long. Restart and keep your face steady in good light.');
+      return;
+    }
     const liveTrack = attempt.stream.getVideoTracks().some(
       (track) => track.readyState === 'live' && track.enabled && !track.muted,
     );
-    const hasFrame = video.readyState >= 2 && video.videoWidth > 0 &&
-      video.videoHeight > 0 && liveTrack;
-    const mediaTime = video.currentTime * 1000;
+    const hasFrame = !video.paused && !video.ended && video.readyState >= 2 &&
+      video.videoWidth > 0 && video.videoHeight > 0 && liveTrack;
+    // Prefer the browser's decoded-frame callback. On older browsers
+    // currentTime is only a best-effort media clock, not frame provenance.
+    const mediaTime = attempt.decodedFrames
+      ? attempt.decodedMediaTime ?? NaN
+      : video.currentTime * 1000;
+    if (attempt.lastMediaTime !== null && mediaTime < attempt.lastMediaTime) {
+      fail(attempt, 'The camera stream restarted. Start a new capture.');
+      return;
+    }
     const fresh = Number.isFinite(mediaTime) &&
       (attempt.lastMediaTime === null || mediaTime > attempt.lastMediaTime);
+    const lastProbe = probes?.samples.at(-1)?.observation;
+    if (probes && (now - (lastProbe?.timestampMs ?? probes.startedAt) > PROBE_MAX_GAP_MS ||
+        (Number.isFinite(mediaTime) && mediaTime - (lastProbe?.mediaTimeMs ?? probes.anchorMediaTime) > PROBE_MAX_GAP_MS))) {
+      fail(attempt, 'The face capture was interrupted. Start a new challenge.');
+      return;
+    }
 
     if (!hasFrame || !fresh) {
       const waitingForFirstFrame = attempt.lastMediaTime === null;
@@ -306,116 +443,166 @@ export default function FaceScanner({
         fail(attempt, 'No fresh camera image is available. Restart the camera and try again.');
         return;
       }
-      if (attempt.lastMediaTime !== null && mediaTime < attempt.lastMediaTime) {
-        fail(attempt, 'The camera stream restarted. Start a new capture.');
-        return;
-      }
+      schedule(attempt);
+      return;
+    }
+
+    // A valid media clock alone cannot prove a physical camera. Require both
+    // clocks to advance before a probe can count, in addition to the quality
+    // and pairwise descriptor checks performed by faceModels.ts.
+    if (probes && (now - (lastProbe?.timestampMs ?? probes.startedAt) < PROBE_INTERVAL_MS ||
+        mediaTime - (lastProbe?.mediaTimeMs ?? probes.anchorMediaTime) < PROBE_INTERVAL_MS)) {
       schedule(attempt);
       return;
     }
 
     let frame: CapturedFaceFrame | null = null;
     let retry = true;
-
+    let pendingDescriptor: FaceDescriptor | null = null;
     try {
-      // Each async inference operates on a frozen, unmirrored canvas.
-      // No loop iteration draws into the canvas while inference is running.
-      frame = captureVideoFrame(video, {
-        canvas: attempt.canvas,
-        mediaTimeMs: mediaTime,
-      });
+      frame = captureVideoFrame(video, { canvas: attempt.canvas, mediaTimeMs: mediaTime });
+      attempt.frame = frame;
       attempt.lastMediaTime = mediaTime;
       attempt.lastFreshAt = now;
-      const scan = await scanFaceFrame(frame);
+
+      if (!probes) {
+        const scan = await scanFaceFrame(frame);
+        if (!isCurrent(attempt)) return;
+        if (expired(attempt) || isPageHidden() || performance.now() >= attempt.captureDeadline) {
+          fail(attempt, 'The capture was interrupted or expired. Start a new capture.');
+          return;
+        }
+        const next = attempt.session.update(scan);
+        setProgress(next);
+        if (next.status === 'failed') {
+          fail(attempt, next.prompt);
+          return;
+        }
+        if (next.status !== 'complete') return;
+        if (scan.assessment.code !== 'ready' || !scan.assessment.metrics) {
+          fail(attempt, 'Keep your face clearly visible and start a new capture.');
+          return;
+        }
+
+        // The liveness engine is complete and no longer processes new frames.
+        // Begin a short, bounded probe sequence using fresh frames only.
+        attempt.probes = {
+          startedAt: frame.timestampMs,
+          anchorMediaTime: frame.mediaTimeMs,
+          anchor: scan.assessment.metrics,
+          width: frame.width,
+          height: frame.height,
+          completion: next,
+          samples: [],
+        };
+        setProbeCount(0);
+        setPhase('finalizing');
+        setWatchdog(attempt, Math.min(
+          Math.max(0, attempt.captureDeadline - performance.now()),
+          Math.max(0, PROBE_TIMEOUT_MS - (performance.now() - frame.timestampMs)),
+        ), 'The final face samples took too long. Start a new capture.');
+        return;
+      }
+
+      // A complete liveness session alone cannot authorize a different face.
+      // Retain only geometry and a small bounded set of post-challenge probes.
+      if (frame.width !== probes.width || frame.height !== probes.height) {
+        fail(attempt, 'The camera resolution changed. Start a new capture.');
+        return;
+      }
+      if (frame.timestampMs - (lastProbe?.timestampMs ?? probes.startedAt) > PROBE_MAX_GAP_MS ||
+          frame.mediaTimeMs - (lastProbe?.mediaTimeMs ?? probes.anchorMediaTime) > PROBE_MAX_GAP_MS) {
+        fail(attempt, 'The final camera images were interrupted. Start a new capture.');
+        return;
+      }
+      const observation = await extractSingleFaceDescriptor(frame);
+      pendingDescriptor = observation.descriptor;
       if (!isCurrent(attempt)) return;
-      if (expired(attempt)) {
-        fail(attempt, 'This verification challenge expired. Request a fresh challenge.');
+      if (expired(attempt) || isPageHidden() || performance.now() >= attempt.captureDeadline ||
+          performance.now() - probes.startedAt >= PROBE_TIMEOUT_MS) {
+        fail(attempt, 'The capture expired before the samples were ready. Start again.');
         return;
       }
-
-      const next = attempt.session.update(scan);
-      setProgress(next);
-
-      if (next.status === 'failed') {
-        retry = false;
-        fail(attempt, next.prompt);
-        return;
-      }
-      if (next.status !== 'complete') return;
-
-      retry = false;
-      setPhase('finalizing');
-
-      // Use the exact same frozen, good-quality frame that completed the
-      // challenge. Revalidate before extracting the descriptor.
-      const { descriptor } = await extractSingleFaceDescriptor(frame);
-      if (!isCurrent(attempt)) {
-        descriptor.fill(0);
+      if (!consistentGeometry(probes.anchor, observation.assessment.metrics) ||
+          (lastProbe && (!lastProbe.assessment.metrics ||
+            !consistentGeometry(lastProbe.assessment.metrics, observation.assessment.metrics)))) {
+        fail(attempt, 'Face position changed during the final samples. Start a new capture and keep still.');
         return;
       }
 
       let photo: Blob | null = null;
-      try {
-        if (attempt.capturePhoto) photo = await canvasToJpeg(frame.canvas);
-        if (!isCurrent(attempt)) {
-          descriptor.fill(0);
-          return;
-        }
-        if (expired(attempt)) {
-          descriptor.fill(0);
-          fail(attempt, 'This verification challenge expired. Request a fresh challenge.');
-          return;
-        }
-
-        const result: FaceScannerResult = {
-          descriptor,
-          photo,
-          completedChallenges: [...next.completedChallenges],
-          durationMs: next.elapsedMs,
-          challengeId: attempt.challenge?.id ?? null,
-          captureChecks: 'completed',
-        };
-
-        // End camera capture and clear pixels BEFORE handing off biometric
-        // data. Never persist them in localStorage or log them.
-        stopAttemptCamera(attempt, video);
-        clearCapturedFrame(frame);
-        frame = null;
-
-        // The parent owns the result after this call, including the lifetime
-        // of the descriptor. Do not claim that the callback verified identity.
-        setPhase('delivering');
-        try {
-          await attempt.onComplete(result);
-        } catch {
-          if (isCurrent(attempt)) {
-            fail(attempt, 'The application could not process this capture. Please try a new capture or contact staff.');
-          }
-          return;
-        }
-
-        if (!isCurrent(attempt)) return;
-        attemptRef.current = null;
-        setPhase('complete');
-        setConsented(false);
-      } catch (cause) {
-        descriptor.fill(0);
-        throw cause;
-      }
-    } catch (cause) {
+      if (attempt.capturePhoto) photo = await canvasToJpeg(frame.canvas);
       if (!isCurrent(attempt)) return;
-      // An older component may still be finishing one inference after being
-      // unmounted. Do not queue work or reuse that component's canvas.
-      if (cause instanceof FaceModelError && cause.code === 'inference-busy' &&
-          retry) {
+      if (expired(attempt) || isPageHidden() || performance.now() >= attempt.captureDeadline ||
+          performance.now() - probes.startedAt >= PROBE_TIMEOUT_MS ||
+          video.srcObject !== attempt.stream ||
+          !attempt.stream?.getVideoTracks().some(track => track.readyState === 'live' && track.enabled && !track.muted)) {
+        fail(attempt, 'Camera capture was interrupted or expired. Start a fresh capture.');
         return;
       }
+
+      probes.samples.push({ observation, photo });
+      pendingDescriptor = null; // attempt now owns this buffer
+      setProbeCount(probes.samples.length);
+      if (probes.samples.length < PROBE_COUNT) return;
+
+      retry = false;
+      // This helper rejects duplicates, excessive gaps, invalid observations,
+      // cross-model samples and any inconsistent pair. No nearest-face search.
+      const selection = selectConsistentProbeDescriptor(probes.samples.map(sample => sample.observation));
+      pendingDescriptor = selection.descriptor;
+      const selectedPhoto = probes.samples[selection.selectedIndex].photo;
+      const result: FaceScannerResult = {
+        descriptor: selection.descriptor,
+        photo: selectedPhoto,
+        completedChallenges: [...probes.completion.completedChallenges],
+        // Preserve the existing API's liveness duration field. Probe timing
+        // is separate so the parent can migrate its validation explicitly.
+        durationMs: probes.completion.elapsedMs,
+        challengeId: attempt.challenge?.id ?? null,
+        captureChecks: 'completed',
+        modelId: selection.modelId,
+        sampleCount: selection.sampleCount,
+        maximumPairDistance: selection.maximumPairDistance,
+        sampleDurationMs: selection.durationMs,
+      };
+      // Stop camera and clear source pixels + non-selected descriptor buffers
+      // before transferring the independent medoid buffer to the caller.
+      stopAttemptCamera(attempt, video);
+      frame = null;
+      if (!isCurrent(attempt)) return;
+      attempt.delivering = true;
+      setPhase('delivering');
+      setWatchdog(attempt, DELIVERY_TIMEOUT_MS, 'The application did not confirm receipt. Check with staff before retrying; a request may already have been sent.');
+      // Ownership transfers here, even if the parent later rejects or times out.
+      // Parent must erase after use. A timeout is NOT cancellation of its request.
+      pendingDescriptor = null;
+      try {
+        await attempt.onComplete(result);
+      } catch {
+        if (isCurrent(attempt)) {
+          fail(attempt, 'The application could not confirm this capture. Check with staff before retrying.');
+        }
+        return;
+      }
+      if (!isCurrent(attempt)) return;
+      stopAttemptCamera(attempt, video);
+      attemptRef.current = null;
+      setPhase('complete');
+      setConsented(false);
+    } catch (cause) {
+      if (!isCurrent(attempt)) return;
+      // A previous attempt may still be unwinding an inference. Only wait
+      // during the initial liveness scan, never bridge gaps in final probes.
+      if (!probes && cause instanceof FaceModelError &&
+          (cause.code === 'inference-busy' || cause.code === 'camera-not-ready') && retry) return;
       retry = false;
       fail(attempt, cameraErrorMessage(cause));
     } finally {
-      // Even after cancellation, erase only after the pending work settles.
+      pendingDescriptor?.fill(0);
       clearCapturedFrame(frame);
-      if (retry && isCurrent(attempt)) schedule(attempt);
+      if (attempt.frame === frame) attempt.frame = null;
+      if (retry && isCurrent(attempt)) schedule(attempt, attempt.probes ? PROBE_INTERVAL_MS : FRAME_INTERVAL_MS);
     }
   }
 
@@ -425,6 +612,7 @@ export default function FaceScanner({
 
     setError('');
     setProgress(null);
+    setProbeCount(0);
 
     if (isPageHidden()) {
       setError('Keep this page visible while using your camera.');
@@ -463,6 +651,15 @@ export default function FaceScanner({
       onComplete,
       capturePhoto,
       cameraDeadline: 0,
+      captureDeadline: 0,
+      frame: null,
+      frameCallbackVideo: null,
+      frameCallbackId: null,
+      decodedMediaTime: null,
+      decodedFrames: false,
+      probes: null,
+      delivering: false,
+      purpose,
       lastMediaTime: null,
       lastFreshAt: 0,
     };
@@ -509,9 +706,29 @@ export default function FaceScanner({
       }
       video.srcObject = stream;
       video.muted = true;
+      // Track presented video frames independently of the inference loop.
+      // Avoid using an advancing playback clock as evidence of new frames
+      // when the browser can report their actual media presentation time.
+      if (typeof video.requestVideoFrameCallback === 'function' &&
+          typeof video.cancelVideoFrameCallback === 'function') {
+        attempt.decodedFrames = true;
+        attempt.frameCallbackVideo = video;
+        const onFrame: VideoFrameRequestCallback = (_time, metadata) => {
+          attempt.frameCallbackId = null;
+          if (!isCurrent(attempt) || attempt.delivering || video.srcObject !== attempt.stream) return;
+          if (Number.isFinite(metadata.mediaTime)) attempt.decodedMediaTime = metadata.mediaTime * 1000;
+          try {
+            attempt.frameCallbackId = video.requestVideoFrameCallback(onFrame);
+          } catch {
+            fail(attempt, 'Camera frame notifications stopped. Restart the capture.');
+          }
+        };
+        attempt.frameCallbackId = video.requestVideoFrameCallback(onFrame);
+      }
       setWatchdog(attempt, CAPTURE_TIMEOUT_MS, 'The camera capture timed out. Please start a new capture.');
       const now = performance.now();
       attempt.cameraDeadline = now + CAMERA_READY_TIMEOUT_MS;
+      attempt.captureDeadline = now + CAPTURE_TIMEOUT_MS;
       attempt.lastFreshAt = now;
       // Begin checking readiness while play() settles; a rejected play()
       // is handled explicitly rather than leaving the camera running.
@@ -535,6 +752,7 @@ export default function FaceScanner({
       if (mountedRef.current) {
         setConsented(false);
         setProgress(null);
+        setProbeCount(0);
         setPhase('idle');
       }
     } catch {
@@ -560,9 +778,10 @@ export default function FaceScanner({
 
   const active = phase === 'loading-models' || phase === 'requesting-camera' ||
     phase === 'scanning' || phase === 'finalizing' || phase === 'delivering';
-  const cameraVisible = phase === 'scanning';
+  const cameraVisible = phase === 'scanning' || phase === 'finalizing';
   const readyFace = cameraVisible && progress?.assessment.code === 'ready';
-  const percent = phase === 'complete' ? 100 : Math.round((progress?.progress ?? 0) * 100);
+  const percent = phase === 'complete' || phase === 'delivering' ? 100
+    : Math.round((progress?.progress ?? 0) * 75 + (probeCount / PROBE_COUNT) * 25);
   const needsNewChallenge = Boolean(challenge &&
     (challenge.id === usedChallengeId || usedChallengeIds.current.has(challenge.id) ||
       !Number.isFinite(challenge.expiresAt) || Date.now() >= challenge.expiresAt));
@@ -570,7 +789,7 @@ export default function FaceScanner({
   const heading = title ?? (purpose === 'enrollment' ? 'Register your face' : 'Face attendance capture');
   const prompt = phase === 'loading-models' ? modelStatus.message
     : phase === 'requesting-camera' ? 'Allow camera access to continue.'
-    : phase === 'finalizing' ? 'Preparing your face capture…'
+    : phase === 'finalizing' ? 'Look straight at the camera and hold still for three clear face samples.'
     : phase === 'delivering' ? 'Sending the capture to the application…'
     : cameraVisible ? (progress?.prompt ?? 'Look straight at the camera.')
     : phase === 'complete' ? 'Capture checks completed'
@@ -618,12 +837,12 @@ export default function FaceScanner({
               />
               <div className="absolute inset-x-0 top-4 flex justify-center px-3">
                 <span className="rounded-full bg-black/75 px-3 py-1.5 text-xs font-medium text-white">
-                  {readyFace ? 'Face positioned' : 'Center one face'}
+                  {phase === 'finalizing' ? 'Hold still' : readyFace ? 'Face positioned' : 'Center one face'}
                 </span>
               </div>
               <div className="absolute inset-x-0 bottom-3 px-4 text-center">
                 <span className="inline-block max-w-full rounded-lg bg-black/75 px-3 py-2 text-sm text-white">
-                  {progress?.status === 'calibrating' ? 'Keep your head still' : `Step ${progress?.step ?? 1} of ${progress?.totalSteps ?? 3}`}
+                  {phase === 'finalizing' ? `Face samples ${probeCount}/${PROBE_COUNT}` : progress?.status === 'calibrating' ? 'Keep your head still' : `Step ${progress?.step ?? 1} of ${progress?.totalSteps ?? 3}`}
                 </span>
               </div>
             </>
@@ -645,7 +864,6 @@ export default function FaceScanner({
                   : phase === 'error' ? 'Capture stopped'
                   : phase === 'loading-models' ? 'Loading face models'
                   : phase === 'requesting-camera' ? 'Waiting for camera'
-                  : phase === 'finalizing' ? 'Processing capture'
                   : phase === 'delivering' ? 'Camera stopped'
                   : 'Camera is off'}
               </p>
@@ -679,12 +897,12 @@ export default function FaceScanner({
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="font-medium text-slate-700">Capture progress</span>
               <span className="tabular-nums text-slate-500">
-                {progress.completedSteps}/{progress.totalSteps} checks
+                {progress.completedSteps}/{progress.totalSteps} checks · {probeCount}/{PROBE_COUNT} samples
               </span>
             </div>
             <div
               role="progressbar"
-              aria-label="Completed capture challenges"
+              aria-label="Capture challenges and face samples"
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={percent}
@@ -712,7 +930,7 @@ export default function FaceScanner({
             />
             <span>
               I agree to use my camera for this face capture and to generate a face template.
-              {capturePhoto && ' A final photo will also be captured.'}
+              {capturePhoto && ' A final photo will also be provided to the application.'}
             </span>
           </label>
         )}
@@ -757,9 +975,9 @@ export default function FaceScanner({
 
         <div className="border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-500">
           <p>
-            This scanner performs blink, head movement and face-scale checks.
-            It cannot independently prove a live face or measure physical depth.
-            Camera frames are not recorded or uploaded by this component.
+            This scanner checks blink, head movement, face scale and consistency across three camera images.
+            It cannot independently prove identity, liveness or physical depth.
+            Images are processed locally; the resulting template{capturePhoto ? ' and selected photo' : ''} are passed to the application.
           </p>
           {onAlternative ? (
             <button
@@ -780,3 +998,4 @@ export default function FaceScanner({
 }
 
 export { FaceScanner };
+

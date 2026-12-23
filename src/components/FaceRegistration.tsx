@@ -2,31 +2,45 @@
  * PSS Trust — consented face enrollment (student signup and staff recapture).
  * Path: src/components/FaceRegistration.tsx
  *
- * Requires FaceScanner.tsx, utils/faceLiveness.ts and utils/faceModels.ts.
+ * Requires the improved FaceScanner.tsx, lib/faceLiveness.ts, lib/faceModels.ts.
+ * Three independently challenged capture groups; each group contains three
+ * distinct, locally quality-checked probe frames. The server receives three
+ * representative 128-value descriptors, NOT nine raw vectors or photos.
+ * No paid services or additional dependencies.
+ *
+ * MODEL MIGRATION: these weights/runtime are identified by FACE_MODEL_ID.
+ * This client requires the new API/DB to negotiate and bind that exact ID
+ * to each enrollment. The legacy API's strict request parser rejects the new
+ * modelId field; do not remove it to make an old deployment accept captures.
+ * Leave facial enrollment disabled until the matching API and DB migration
+ * have been tested. Never relabel legacy face templates as this model.
  * No direct browser writes to students, attendance_faces, or storage.
  *
  * REQUIRED SERVER INTEGRATION (not included in this component):
  * POST /api/face, with a verified, authorized same-origin session:
  *
  *  begin-enrollment
- *    { action, studentId }
- *    -> { studentId, enrollmentId, sampleNumber: 1, challenge }
+ *    { action, studentId, modelId }
+ *    -> { studentId, enrollmentId, modelId, sampleNumber: 1, challenge }
  *
  *  issue-enrollment-challenge
- *    { action, studentId, enrollmentId, sampleNumber, previousChallengeId }
- *    -> { studentId, enrollmentId, sampleNumber, challenge }
+ *    { action, studentId, enrollmentId, modelId, sampleNumber, previousChallengeId }
+ *    -> { studentId, enrollmentId, modelId, sampleNumber, challenge }
  *
  *  submit-enrollment
- *    { action, studentId, enrollmentId, samples }
- *    -> { studentId, enrollmentId, status }
+ *    { action, studentId, enrollmentId, modelId, samples }
+ *    -> { studentId, enrollmentId, modelId, status: "pending-review" }
+ *    samples contain the original descriptor/challengeId/completedChallenges/
+ *    durationMs plus sampleCount, maximumPairDistance, sampleDurationMs.
+ *    Treat ALL these fields as untrusted client reports, not proof of liveness.
  *
  *  enrollment-status
- *    { action, studentId, enrollmentId }
- *    -> { studentId, enrollmentId, status }
+ *    { action, studentId, enrollmentId, modelId }
+ *    -> { studentId, enrollmentId, modelId, status }
  *
  *  cancel-enrollment
- *    { action, studentId, enrollmentId }
- *    -> { studentId, enrollmentId, status: "cancelled" }
+ *    { action, studentId, enrollmentId, modelId }
+ *    -> { studentId, enrollmentId, modelId, status: "cancelled" }
  *
  * challenge = { id: string, challenges: LivenessChallenge[], expiresAt: number }
  * status = "registered" | "pending-review" | "rejected" | "expired" | "cancelled"
@@ -34,8 +48,11 @@
  * The backend must authenticate the actor (student onboarding or authorized
  * branch staff), verify authorization for the specific student, enforce
  * one-time challenge IDs and expiry, rate-limit, prevent cross-site requests,
- * manage atomic/idempotent commits, block duplicate pending enrollments across
- * page reloads, and keep biometric templates private.
+ * manage atomic/idempotent commits, bind the model ID to the database enrollment
+ * and approved template, block duplicate pending enrollments across reloads, and
+ * keep biometric templates private. Do not simply echo an arbitrary client ID.
+ * The backend must enforce consent and supervision independently, not rely on
+ * the local checkbox, metadata, client-side thresholds or capture completion.
  *
  * These RGB browser captures are UNTRUSTED. Reported challenges, timestamps
  * and templates are NOT evidence of a live face. Require independently
@@ -66,7 +83,8 @@ import FaceScanner, {
 import type { LivenessChallenge } from '../lib/faceLiveness.ts';
 import {
   faceDescriptorDistance,
-  DEFAULT_FACE_MATCH_THRESHOLD,
+  DEFAULT_PROBE_CONSISTENCY_THRESHOLD,
+  FACE_MODEL_ID,
   FaceModelError,
   isValidFaceDescriptor,
   selectEnrollmentDescriptor,
@@ -87,6 +105,14 @@ export interface FaceRegistrationProps {
 
 const ENROLLMENT_ENDPOINT = '/api/face';
 const SAMPLE_COUNT = 3;
+const PROBES_PER_SAMPLE = 3;
+const MIN_SAMPLE_DURATION_MS = 200; // two distinct probe intervals >= 100ms
+const MAX_SAMPLE_DURATION_MS = 6000;
+const MAX_CHALLENGE_TTL_MS = 245_000; // 240s server TTL plus 5s clock allowance
+const MAX_LOCAL_ENROLLMENT_MS = 15 * 60_000;
+// Consistency only; not a calibrated recognition operating point.
+const ENROLLMENT_CONSISTENCY_THRESHOLD = DEFAULT_PROBE_CONSISTENCY_THRESHOLD;
+const MIN_DISTINCT_SAMPLE_DISTANCE = 1e-8;
 const REQUEST_TIMEOUT_MS = 20_000;
 const CAPTURE_CHALLENGES: readonly LivenessChallenge[] = [
   'blink', 'turn-left', 'turn-right', 'move-closer',
@@ -101,6 +127,9 @@ type StoredSample = {
   challengeId: string;
   completedChallenges: readonly LivenessChallenge[];
   durationMs: number;
+  sampleCount: number;
+  maximumPairDistance: number;
+  sampleDurationMs: number;
 };
 
 type EnrollmentRun = {
@@ -113,6 +142,8 @@ type EnrollmentRun = {
   submitStarted: boolean;
   busy: boolean;
   usedChallengeIds: Set<string>;
+  deadline: number;
+  expiryTimer: number | null;
 };
 
 type CaptureView = {
@@ -158,6 +189,10 @@ function clearSamples(run: EnrollmentRun | null): void {
 function stopRun(run: EnrollmentRun | null): void {
   if (!run) return;
   run.controller.abort();
+  if (run.expiryTimer !== null) {
+    window.clearTimeout(run.expiryTimer);
+    run.expiryTimer = null;
+  }
   clearSamples(run);
   run.challenge = null;
 }
@@ -209,6 +244,11 @@ async function faceRequest(
         'The face enrollment service is not available yet. Contact your administrator.',
       );
     }
+    if (response.status === 400 && payload.action === 'begin-enrollment') {
+      throw new EnrollmentRequestError(
+        'The service did not accept the updated face model. Ask the administrator to finish the matching API and database migration.',
+      );
+    }
     if (response.status === 429) {
       throw new EnrollmentRequestError('Too many attempts. Wait a moment and try again.');
     }
@@ -247,20 +287,23 @@ function readChallenge(
   const value = asRecord(input);
   const challenge = asRecord(value?.challenge);
   if (!value || value.studentId !== run.studentId ||
+      value.modelId !== FACE_MODEL_ID ||
       !isOpaqueId(value.enrollmentId) ||
       (run.enrollmentId !== null && value.enrollmentId !== run.enrollmentId) ||
       value.sampleNumber !== sampleNumber || !challenge ||
       !isOpaqueId(challenge.id) || run.usedChallengeIds.has(challenge.id) ||
       !Array.isArray(challenge.challenges) ||
-      challenge.challenges.length < 3 || challenge.challenges.length > 5 ||
-      !challenge.challenges.every(isChallengeName) ||
+      challenge.challenges.length !== 3 ||
+      !Array.from(challenge.challenges).every(isChallengeName) ||
+      new Set(challenge.challenges).size !== 3 ||
       !challenge.challenges.includes('blink') ||
       !challenge.challenges.some((x) => x === 'turn-left' || x === 'turn-right') ||
       !challenge.challenges.includes('move-closer') ||
       typeof challenge.expiresAt !== 'number' ||
-      !Number.isFinite(challenge.expiresAt) || challenge.expiresAt <= Date.now()) {
+      !Number.isSafeInteger(challenge.expiresAt) || challenge.expiresAt <= Date.now() ||
+      challenge.expiresAt > Date.now() + MAX_CHALLENGE_TTL_MS) {
     throw new EnrollmentRequestError(
-      'The enrollment service did not return a valid new capture challenge.',
+      'The enrollment service did not return a valid challenge for the updated face model. Contact staff to verify the API and model migration.',
     );
   }
 
@@ -276,12 +319,14 @@ function readChallenge(
   return { enrollmentId: value.enrollmentId, sampleNumber, challenge: plan };
 }
 
-function readReceipt(input: unknown, run: EnrollmentRun): ServerReceipt {
+function readReceipt(input: unknown, run: EnrollmentRun, fromSubmission = false): ServerReceipt {
   const value = asRecord(input);
   const status = value?.status;
 
   if (!value || value.studentId !== run.studentId ||
       value.enrollmentId !== run.enrollmentId ||
+      value.modelId !== FACE_MODEL_ID ||
+      (fromSubmission && status !== 'pending-review') ||
       !isOpaqueId(value.enrollmentId) ||
       (status !== 'registered' && status !== 'pending-review' &&
         status !== 'rejected' && status !== 'expired' && status !== 'cancelled')) {
@@ -298,7 +343,7 @@ function hasExpectedChallenges(
   expected: readonly LivenessChallenge[],
 ): boolean {
   return Array.isArray(actual) && actual.length === expected.length &&
-    actual.every((item, index) => item === expected[index]);
+    Array.from(actual).every((item, index) => item === expected[index]);
 }
 
 /** The keyed child resets every capture if the parent switches student IDs. */
@@ -328,9 +373,31 @@ function EnrollmentWorkflow({
 
   useEffect(() => {
     mountedRef.current = true;
+    const onPageHide = () => {
+      const run = runRef.current;
+      if (!run) return;
+      if (run.submitStarted) {
+        // No biometric buffers are needed after the request body was sent.
+        // Preserve enrollment ID and status recovery if this page is restored.
+        clearSamples(run);
+        return;
+      }
+      cancelServerSession(run);
+      stopRun(run);
+      runRef.current = null;
+      setCapture(null);
+      setCount(0);
+      setConsent(false);
+      setError('The capture session ended when you left this page. Start a new authorized enrollment.');
+      setPhase('error');
+    };
+    window.addEventListener('pagehide', onPageHide);
     return () => {
+      window.removeEventListener('pagehide', onPageHide);
       mountedRef.current = false;
-      stopRun(runRef.current);
+      const run = runRef.current;
+      cancelServerSession(run);
+      stopRun(run);
       runRef.current = null;
     };
   }, []);
@@ -384,6 +451,7 @@ function EnrollmentWorkflow({
       const controller = new AbortController();
       void faceRequest({
         action: 'cancel-enrollment',
+        modelId: FACE_MODEL_ID,
         studentId: run.studentId,
         enrollmentId: run.enrollmentId,
       }, controller.signal).catch(() => {
@@ -452,8 +520,15 @@ function EnrollmentWorkflow({
       submitStarted: false,
       busy: true,
       usedChallengeIds: new Set(),
+      deadline: performance.now() + MAX_LOCAL_ENROLLMENT_MS,
+      expiryTimer: null,
     };
     runRef.current = run;
+    run.expiryTimer = window.setTimeout(() => {
+      if (current(run) && !run.submitStarted) {
+        failBeforeSubmission(run, 'The local capture session expired. Start a new authorized enrollment.');
+      }
+    }, MAX_LOCAL_ENROLLMENT_MS);
     setCount(0);
     setCapture(null);
     setError('');
@@ -462,9 +537,13 @@ function EnrollmentWorkflow({
     try {
       const response = await faceRequest({
         action: 'begin-enrollment',
+        modelId: FACE_MODEL_ID,
         studentId: run.studentId,
       }, run.controller.signal);
       if (!current(run)) return;
+      if (performance.now() >= run.deadline) {
+        throw new EnrollmentRequestError('The local capture session expired.');
+      }
       const view = readChallenge(response, run, 1);
       setCapture(view);
       setPhase('capturing');
@@ -477,11 +556,12 @@ function EnrollmentWorkflow({
 
   async function issueChallenge(run: EnrollmentRun, sampleNumber: number,
     previousChallengeId: string): Promise<CaptureView> {
-    if (!run.enrollmentId || run.submitStarted) {
+    if (!run.enrollmentId || run.submitStarted || performance.now() >= run.deadline) {
       throw new EnrollmentRequestError('This enrollment session is not ready.');
     }
     const response = await faceRequest({
       action: 'issue-enrollment-challenge',
+      modelId: FACE_MODEL_ID,
       studentId: run.studentId,
       enrollmentId: run.enrollmentId,
       sampleNumber,
@@ -526,7 +606,7 @@ function EnrollmentWorkflow({
         run.challenge?.id !== expected.challenge.id ||
         run.samples.length + 1 !== expected.sampleNumber) {
       result.descriptor.fill(0);
-      return;
+      throw new EnrollmentRequestError('This capture session has ended.');
     }
 
     run.busy = true;
@@ -534,6 +614,15 @@ function EnrollmentWorkflow({
     let added = false;
     try {
       if (result.captureChecks !== 'completed' ||
+          result.modelId !== FACE_MODEL_ID ||
+          result.sampleCount !== PROBES_PER_SAMPLE ||
+          !Number.isFinite(result.maximumPairDistance) ||
+          result.maximumPairDistance < 0 ||
+          result.maximumPairDistance > DEFAULT_PROBE_CONSISTENCY_THRESHOLD ||
+          !Number.isFinite(result.sampleDurationMs) ||
+          result.sampleDurationMs < MIN_SAMPLE_DURATION_MS ||
+          result.sampleDurationMs > MAX_SAMPLE_DURATION_MS ||
+          performance.now() >= run.deadline ||
           result.photo !== null ||
           result.challengeId !== expected.challenge.id ||
           Date.now() >= expected.challenge.expiresAt ||
@@ -552,8 +641,15 @@ function EnrollmentWorkflow({
       // Compare only samples from THIS enrollment, never a database gallery.
       // This is a pilot consistency threshold, not a calibrated identity test.
       for (const previous of run.samples) {
-        if (faceDescriptorDistance(descriptor, previous.descriptor) >
-            DEFAULT_FACE_MATCH_THRESHOLD) {
+        const distance = faceDescriptorDistance(descriptor, previous.descriptor);
+        // Exact vector reuse is unexpected across independent groups. Reject
+        // it as a quality/collection problem, not as a replay-proof mechanism.
+        if (distance <= MIN_DISTINCT_SAMPLE_DISTANCE) {
+          throw new EnrollmentRequestError(
+            'Two capture groups produced an identical template. Start a fresh enrollment with new camera captures.',
+          );
+        }
+        if (distance > ENROLLMENT_CONSISTENCY_THRESHOLD) {
           throw new EnrollmentRequestError(
             'The samples are inconsistent. Keep the same participant in view and start a new enrollment.',
           );
@@ -565,6 +661,9 @@ function EnrollmentWorkflow({
         challengeId: expected.challenge.id,
         completedChallenges: [...result.completedChallenges],
         durationMs: result.durationMs,
+        sampleCount: result.sampleCount,
+        maximumPairDistance: result.maximumPairDistance,
+        sampleDurationMs: result.sampleDurationMs,
       });
       added = true;
       setCount(run.samples.length);
@@ -582,7 +681,10 @@ function EnrollmentWorkflow({
       // Validate the local sample set before submitting the actual samples.
       // Backend independently validates numeric format, consistency and its
       // own selection/approval rules. Do not send a client "verified" flag.
-      const selection = selectEnrollmentDescriptor(run.samples.map((sample) => sample.descriptor));
+      const selection = selectEnrollmentDescriptor(
+        run.samples.map((sample) => sample.descriptor),
+        ENROLLMENT_CONSISTENCY_THRESHOLD,
+      );
       selection.descriptor.fill(0);
 
       if (!run.enrollmentId) {
@@ -590,10 +692,15 @@ function EnrollmentWorkflow({
       }
 
       run.submitStarted = true;
+      if (run.expiryTimer !== null) {
+        window.clearTimeout(run.expiryTimer);
+        run.expiryTimer = null;
+      }
       setPhase('submitting');
 
       const payload = {
         action: 'submit-enrollment',
+        modelId: FACE_MODEL_ID,
         studentId: run.studentId,
         enrollmentId: run.enrollmentId,
         samples: run.samples.map((sample) => ({
@@ -601,13 +708,20 @@ function EnrollmentWorkflow({
           challengeId: sample.challengeId,
           completedChallenges: [...sample.completedChallenges],
           durationMs: sample.durationMs,
+          sampleCount: sample.sampleCount,
+          maximumPairDistance: sample.maximumPairDistance,
+          sampleDurationMs: sample.sampleDurationMs,
         })),
       };
 
       try {
-        const response = await faceRequest(payload, run.controller.signal);
+        // faceRequest serializes synchronously before its first await.
+        const pending = faceRequest(payload, run.controller.signal);
+        for (const sample of payload.samples) sample.descriptor.fill(0);
+        clearSamples(run);
+        const response = await pending;
         if (!current(run)) return;
-        applyReceipt(run, readReceipt(response, run));
+        applyReceipt(run, readReceipt(response, run, true));
       } finally {
         // Request serialization makes a temporary copy; clearing the typed
         // arrays and this request object is best-effort memory hygiene only.
@@ -643,6 +757,7 @@ function EnrollmentWorkflow({
     try {
       const response = await faceRequest({
         action: 'enrollment-status',
+        modelId: FACE_MODEL_ID,
         studentId: run.studentId,
         enrollmentId: run.enrollmentId,
       }, run.controller.signal);
@@ -693,7 +808,7 @@ function EnrollmentWorkflow({
 
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
           <div className="mb-2 flex items-center justify-between gap-3 text-sm font-medium text-slate-700">
-            <span>Enrollment samples</span>
+            <span>Enrollment capture groups</span>
             <span className="tabular-nums">{count} of {SAMPLE_COUNT}</span>
           </div>
           <div className="grid grid-cols-3 gap-2" role="progressbar"
@@ -706,8 +821,9 @@ function EnrollmentWorkflow({
             ))}
           </div>
           <p className="mt-3 text-xs leading-relaxed text-slate-600">
-            Capture three separate samples of the same consenting student.
-            Follow each camera challenge before continuing.
+            Complete three separate challenges with the same consenting student.
+            After each challenge, the scanner checks three fresh face images
+            for consistency. Only the three representative templates are submitted.
           </p>
         </div>
 
@@ -762,7 +878,7 @@ function EnrollmentWorkflow({
           <FaceScanner
             key={`${capture.enrollmentId}:${capture.sampleNumber}:${capture.challenge.id}`}
             purpose="enrollment"
-            title={`Face sample ${capture.sampleNumber} of ${SAMPLE_COUNT}`}
+            title={`Capture group ${capture.sampleNumber} of ${SAMPLE_COUNT}`}
             challenge={capture.challenge}
             capturePhoto={false}
             onRequestNewChallenge={() => renewChallenge(capture)}
@@ -798,7 +914,7 @@ function EnrollmentWorkflow({
             </h3>
             <p className="text-sm leading-relaxed text-slate-600">
               {phase === 'pending'
-                ? 'The service has received the samples for review. Face attendance is not enabled by this submission.'
+                ? 'The service has received the templates for authorized review. Face attendance is not enabled by this submission.'
                 : 'Do not repeat the capture until the server confirms whether the enrollment was saved.'}
             </p>
             <button type="button" onClick={() => void checkStatus()}
@@ -841,3 +957,4 @@ function EnrollmentWorkflow({
     </div>
   );
 }
+
