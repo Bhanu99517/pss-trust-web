@@ -1,3 +1,10 @@
+/** PRODUCTION RECOVERY: the staging-only deployment rules documented below
+ * are superseded only when PSS_DEPLOYMENT_TARGET=production, VERCEL=1 and
+ * VERCEL_ENV=production. The exact original origin/project are pinned in code.
+ * All feature flags, verified sessions, RPC checks and same-origin policy
+ * remain required. Do not enable until the corresponding migrations, account
+ * bindings, branch grants and end-to-end verification are complete.
+ */
 /**
  * PSS TRUST — staging-pinned server-only authentication and OTP handler.
  * This revision refuses the production origin and database. It must be
@@ -153,7 +160,21 @@ import { isIP } from 'node:net';
 
 const PRODUCTION_ORIGIN = 'https://pss-trust.vercel.app';
 const STAGING_PROJECT_REF = 'jlphusmospcbvjqmxlnp';
-const STAGING_SUPABASE_ORIGIN = `https://${STAGING_PROJECT_REF}.supabase.co`;
+const PRODUCTION_PROJECT_REF = 'cnhdlvvuoebmshnxmyvg';
+
+// A production cutover must be explicitly enabled on a Vercel Production
+// deployment. Preview builds cannot use the original database.
+function targetProjectRef(): string {
+  const target = process.env.PSS_DEPLOYMENT_TARGET;
+  if (target === 'production') {
+    if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'production') {
+      throw unavailable();
+    }
+    return PRODUCTION_PROJECT_REF;
+  }
+  if (target === undefined || target === 'staging') return STAGING_PROJECT_REF;
+  throw unavailable();
+}
 const OTP_COOKIE = '__Host-pss-otp';
 const SESSION_COOKIE = '__Host-pss-session';
 const DB_FUNCTION = 'pss_auth_action';
@@ -273,15 +294,16 @@ function emailOrThrow(value: unknown): string {
 
 function trustedOrigin(): string {
   const raw = process.env.PSS_FACE_APP_ORIGIN;
+  const isProduction = targetProjectRef() === PRODUCTION_PROJECT_REF;
   if (!raw) throw unavailable();
   try {
     const url = new URL(raw);
-    // Match the UI's exact staging-origin configuration. No production
-    // default, custom port, credentials, path, query or fragment.
+    // Match the selected deployment's exact HTTPS origin. Reject custom
+    // ports, credentials, paths, query strings and fragments.
     if (url.protocol !== 'https:' ||
         !url.hostname.endsWith('.vercel.app') ||
         url.port !== '' || url.origin !== raw ||
-        url.origin === PRODUCTION_ORIGIN) throw unavailable();
+        (isProduction ? url.origin !== PRODUCTION_ORIGIN : url.origin === PRODUCTION_ORIGIN)) throw unavailable();
     return url.origin;
   } catch {
     throw unavailable();
@@ -384,13 +406,13 @@ function readRequest(req: VercelRequest): AuthAction {
   }
 }
 
-// Deliberately pin this staging release to the independently created
-// staging Supabase project. Never resolve a browser VITE_* fallback.
+// Pin each deployment target to its intended Supabase project.
+// Never resolve a browser VITE_* fallback.
 function supabaseUrl(): string {
+  const expected = `https://${targetProjectRef()}.supabase.co`;
   const raw = process.env.SUPABASE_URL;
-  if (raw !== STAGING_SUPABASE_ORIGIN &&
-      raw !== STAGING_SUPABASE_ORIGIN + '/') throw unavailable();
-  return STAGING_SUPABASE_ORIGIN;
+  if (raw !== expected && raw !== expected + '/') throw unavailable();
+  return expected;
 }
 
 function keyMatchesConfig(key: string, role: 'anon' | 'service_role'): boolean {
@@ -405,13 +427,13 @@ function keyMatchesConfig(key: string, role: 'anon' | 'service_role'): boolean {
   if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
   try {
     const claims: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-    return isRecord(claims) && claims.ref === STAGING_PROJECT_REF && claims.role === role;
+    return isRecord(claims) && claims.ref === targetProjectRef() && claims.role === role;
   } catch {
     return false;
   }
 }
 
-function stagingKeys(): { serviceKey: string; publicKey: string } {
+function configuredKeys(): { serviceKey: string; publicKey: string } {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const publicKey = process.env.SUPABASE_ANON_KEY;
   if (!serviceKey || !publicKey || serviceKey === publicKey ||
@@ -420,9 +442,9 @@ function stagingKeys(): { serviceKey: string; publicKey: string } {
   return { serviceKey, publicKey };
 }
 
-function assertStagingDatabase(): void {
+function assertTargetDatabase(): void {
   supabaseUrl();
-  stagingKeys();
+  configuredKeys();
 }
 
 function timedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -441,9 +463,9 @@ function timedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respo
 
 function database(): SupabaseClient {
   const url = supabaseUrl();
-  const { serviceKey } = stagingKeys();
+  const { serviceKey } = configuredKeys();
   try {
-    // Create a server-only client with the currently validated staging
+    // Create a server-only client with the currently validated target
     // credentials. Never reuse a client created with another environment.
     return createClient(url, serviceKey, {
       auth: {
@@ -639,7 +661,7 @@ async function deliverCode(recipient: string, otp: string): Promise<void> {
 
 /** Verify credentials against Supabase Auth, using a separate public client. */
 async function verifiedStaffSubject(email: string, password: string): Promise<string> {
-  const { publicKey } = stagingKeys();
+  const { publicKey } = configuredKeys();
   const client = createClient(supabaseUrl(), publicKey, {
     auth: {
       persistSession: false,
@@ -955,7 +977,7 @@ export default async function handler(
     action = readRequest(req);
     // Applies to every modern action, including session and logout. A bad
     // configuration must never access any other database, even to revoke.
-    assertStagingDatabase();
+    assertTargetDatabase();
 
     // Fail closed while the SQL migration and UI cutover are incomplete.
     // Logout can still revoke staging cookies when auth is disabled, but

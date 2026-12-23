@@ -1169,15 +1169,18 @@ function SessionGate({
   return <React.Fragment key={identityKey}>{children(session, logout)}</React.Fragment>;
 }
 
-// Pathless route: do not mount sign-in, OTP, session gates or private pages
-// outside the explicitly configured isolated staging origin. API authorization
-// and the verified staging database connection are still mandatory.
-function StagingPortalGate() {
-  const enabled = isStagingPortalEnabled(
-    import.meta.env.VITE_PSS_STAGING_PORTAL_ENABLED,
-    import.meta.env.VITE_PSS_STAGING_ORIGIN,
-    window.location.origin,
-  );
+// Pathless UI gate. Production has a separate opt-in; staging still requires
+// its exact isolated origin. Server authorization and database checks remain
+// mandatory for every restricted operation. Unset flags fail closed.
+function PortalDeploymentGate() {
+  const isProduction = window.location.origin === SITE_URL;
+  const enabled = isProduction
+    ? import.meta.env.VITE_PSS_PRODUCTION_PORTAL_ENABLED === 'true'
+    : isStagingPortalEnabled(
+        import.meta.env.VITE_PSS_STAGING_PORTAL_ENABLED,
+        import.meta.env.VITE_PSS_STAGING_ORIGIN,
+        window.location.origin,
+      );
   if (!enabled) return <MigrationPending title="PSS Trust Student Portal" />;
   return <Outlet />;
 }
@@ -1243,7 +1246,7 @@ function AppContent() {
             <Route path="/check-status" element={<MigrationPending title="Application status" />} />
             <Route path="/change-password" element={<MigrationPending title="Change password" />} />
 
-            <Route element={<StagingPortalGate />}>
+            <Route element={<PortalDeploymentGate />}>
               <Route path="/signup" element={
                 // Ignore client-supplied IDs. The destination checks a fresh
                 // server session, and reads only this student's own history.
