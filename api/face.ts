@@ -1,5 +1,8 @@
 /**
- * PSS Trust — staging-pinned server-only face enrollment API.
+ * PSS Trust — staging-pinned server-only face enrollment API (model v2).
+ * This API matches the updated scanner and registration; three independent
+ * groups of three client-observed frames, with only three representative
+ * embeddings submitted. No paid service or browser face-model import.
  * This revision rejects the original production project and origin.
  * Do not enable face enrollment pending separate security, privacy,
  * consent and supervised workflow review. Review again before launch.
@@ -30,23 +33,32 @@
  * the old OTP success response are NOT authenticated sessions.
  *
  * DATABASE CONTRACT (next migration, transactional and service-role-only):
- * public.pss_face_enrollment(p_session_hash text, p_operation jsonb) -> jsonb
+ * public.pss_face_enrollment_v2(p_session_hash text, p_operation jsonb) -> jsonb
+ * A separate versioned RPC deliberately does not fall back to the old RPC.
+ * All HTTP actions (including find/review) require modelId = MODEL_VERSION;
+ * the request parser adds modelVersion to every DB operation.
+ * The migration must set model_version at enrollment creation and verify
+ * the persisted value for every issue, submit, status, cancel, find and review.
+ * Return modelId from the persisted record, NEVER from the caller or a constant
+ * alone. Existing legacy runs/templates must not be relabelled as model v2.
  *
  * p_operation contains a validated action + studentId and, as appropriate:
  *   begin-enrollment: enrollmentId, challenge {id,challenges,ttlSeconds}
  *   issue-enrollment-challenge: enrollmentId, sampleNumber,
  *                             previousChallengeId, challenge proposal
  *   submit-enrollment: enrollmentId, samples [{challengeId,
- *                      completedChallenges,durationMs}], faceDescriptor,
+ *                      completedChallenges,durationMs,sampleCount,
+ *                      maximumPairDistance,sampleDurationMs}], faceDescriptor,
  *                      modelVersion, consistencyThreshold
+ *                      (only one selected vector, no raw sample vectors)
  *   enrollment-status / cancel-enrollment: enrollmentId
  *   find-enrollment: studentId
  *   review-enrollment: enrollmentId, decision, attestation (approve only)
  *
  * DB returns either:
- *   {ok:true,studentId,enrollmentId,sampleNumber,challenge:
+ *   {ok:true,studentId,enrollmentId,modelId,sampleNumber,challenge:
  *        {id,challenges,expiresAt}}                        for begin/issue
- *   {ok:true,studentId,enrollmentId,status}               for other actions
+ *   {ok:true,studentId,enrollmentId,modelId,status}       for other actions
  *   {ok:false,errorCode:<one of ERROR_MAP>}                for rejections
  *
  * The DB function MUST, within one transaction:
@@ -62,7 +74,10 @@
  *      Renewing a slot invalidates its old challenge. Advancing one slot
  *      seals the previous unexpired challenge; sealing is NOT proof of
  *      capture. Require all three correct, ordered, unique challenges on
- *      submit, the last unexpired, and atomically consume them.
+ *      submit, the last unexpired, and atomically consume them. Enforce
+ *      the current model per persisted enrollment; reject old/mixed-model
+ *      rows instead of re-labelling. Check new capture metadata shape/ranges;
+ *      it is still client-reported and cannot establish fresh frames.
  *   4. Store ONLY the server-selected descriptor in a private pending
  *      review record; do not activate a template on submission.
  *      Never store a submitted photo or video. Bound pending retention.
@@ -93,8 +108,12 @@ const SESSION_COOKIE = '__Host-pss-session';
 const PRODUCTION_ORIGIN = 'https://pss-trust.vercel.app';
 const STAGING_PROJECT_REF = 'jlphusmospcbvjqmxlnp';
 const STAGING_SUPABASE_ORIGIN = `https://${STAGING_PROJECT_REF}.supabase.co`;
-const DATABASE_FUNCTION = 'pss_face_enrollment';
+const DATABASE_FUNCTION = 'pss_face_enrollment_v2';
 const SAMPLE_COUNT = 3;
+const PROBES_PER_SAMPLE = 3;
+const MIN_SAMPLE_DURATION_MS = 200;
+const MAX_SAMPLE_DURATION_MS = 6000;
+const MIN_DISTINCT_SAMPLE_DISTANCE = 1e-8;
 const DESCRIPTOR_LENGTH = 128;
 const CHALLENGE_TTL_SECONDS = 240;
 const MAX_CAPTURE_DURATION_MS = 65_000;
@@ -103,8 +122,8 @@ const DATABASE_TIMEOUT_MS = 12_000;
 
 // Starting value for a supervised pilot. Must be calibrated with consented
 // representative data before using any similarity threshold in production.
-const CONSISTENCY_THRESHOLD = 0.55;
-const MODEL_VERSION = 'face-api-js-0.22.2-ssd-mobilenetv1-landmark68-recognition';
+const CONSISTENCY_THRESHOLD = 0.45;
+const MODEL_VERSION = 'pss-face-128-ssd68-dlib-tfjs4-pilot-v1' as const;
 
 const CHALLENGES = ['blink', 'turn-left', 'turn-right', 'move-closer'] as const;
 type ChallengeName = (typeof CHALLENGES)[number];
@@ -123,9 +142,12 @@ type CaptureSample = {
   challengeId: string;
   completedChallenges: ChallengeName[];
   durationMs: number;
+  sampleCount: number;
+  maximumPairDistance: number;
+  sampleDurationMs: number;
 };
 
-type EnrollmentOperation =
+type EnrollmentOperation = { modelVersion: typeof MODEL_VERSION } & (
   | {
       action: 'begin-enrollment';
       studentId: string;
@@ -146,7 +168,6 @@ type EnrollmentOperation =
       enrollmentId: string;
       samples: Omit<CaptureSample, 'descriptor'>[];
       faceDescriptor: number[];
-      modelVersion: string;
       consistencyThreshold: number;
     }
   | {
@@ -168,7 +189,7 @@ type EnrollmentOperation =
         supervisedCaptureConfirmed: true;
         consentConfirmed: true;
       };
-    };
+    });
 
 const ERROR_MAP = {
   unauthenticated: [401, 'An authenticated session is required.'],
@@ -181,6 +202,7 @@ const ERROR_MAP = {
   challenge_expired: [410, 'The capture challenge has expired.'],
   enrollment_expired: [410, 'The enrollment has expired.'],
   invalid_samples: [400, 'The capture samples could not be accepted.'],
+  incompatible_model: [409, 'This enrollment belongs to a different face model. A new authorized enrollment is required.'],
   review_required: [403, 'Authorized in-person review is required.'],
   rate_limited: [429, 'Too many requests. Please wait before trying again.'],
   not_ready: [503, 'The face enrollment service is not available yet.'],
@@ -438,8 +460,9 @@ function isChallengeName(value: unknown): value is ChallengeName {
 }
 
 function validPlan(value: unknown): value is ChallengeName[] {
-  return Array.isArray(value) && value.length >= 3 && value.length <= 5 &&
-    value.every(isChallengeName) && value.includes('blink') &&
+  return Array.isArray(value) && value.length === 3 &&
+    Array.from(value).every(isChallengeName) && new Set(value).size === 3 &&
+    value.includes('blink') &&
     value.includes('move-closer') &&
     value.some((item) => item === 'turn-left' || item === 'turn-right');
 }
@@ -478,12 +501,24 @@ function readDescriptor(value: unknown): number[] {
 
 function readSample(value: unknown): CaptureSample {
   if (!isRecord(value)) throw invalidRequest();
-  exactFields(value, ['descriptor', 'challengeId', 'completedChallenges', 'durationMs']);
+  exactFields(value, [
+    'descriptor', 'challengeId', 'completedChallenges', 'durationMs',
+    'sampleCount', 'maximumPairDistance', 'sampleDurationMs',
+  ]);
   const challengeId = uuid(value.challengeId);
   if (!validPlan(value.completedChallenges) ||
       typeof value.durationMs !== 'number' ||
       !Number.isFinite(value.durationMs) ||
-      value.durationMs <= 0 || value.durationMs > MAX_CAPTURE_DURATION_MS) {
+      value.durationMs <= 0 || value.durationMs > MAX_CAPTURE_DURATION_MS ||
+      value.sampleCount !== PROBES_PER_SAMPLE ||
+      typeof value.maximumPairDistance !== 'number' ||
+      !Number.isFinite(value.maximumPairDistance) ||
+      value.maximumPairDistance < 0 ||
+      value.maximumPairDistance > CONSISTENCY_THRESHOLD ||
+      typeof value.sampleDurationMs !== 'number' ||
+      !Number.isFinite(value.sampleDurationMs) ||
+      value.sampleDurationMs < MIN_SAMPLE_DURATION_MS ||
+      value.sampleDurationMs > MAX_SAMPLE_DURATION_MS) {
     throw invalidRequest('The capture metadata could not be accepted.');
   }
   return {
@@ -491,6 +526,9 @@ function readSample(value: unknown): CaptureSample {
     challengeId,
     completedChallenges: [...value.completedChallenges],
     durationMs: value.durationMs,
+    sampleCount: value.sampleCount,
+    maximumPairDistance: value.maximumPairDistance,
+    sampleDurationMs: value.sampleDurationMs,
   };
 }
 
@@ -511,6 +549,12 @@ function selectTemplate(samples: readonly CaptureSample[]): number[] {
   for (let i = 0; i < samples.length; i += 1) {
     for (let j = i + 1; j < samples.length; j += 1) {
       const d = distance(samples[i].descriptor, samples[j].descriptor);
+      // Reject identical medoids in independently challenged groups as a
+      // collection-quality problem, not a complete anti-replay defense.
+      if (d <= MIN_DISTINCT_SAMPLE_DISTANCE) {
+        throw new RequestError(400, 'duplicate-samples',
+          'Repeated face samples are not accepted. Start a new supervised capture.');
+      }
       if (!Number.isFinite(d) || d > CONSISTENCY_THRESHOLD) {
         throw new RequestError(
           400, 'inconsistent-samples',
@@ -533,20 +577,26 @@ function selectTemplate(samples: readonly CaptureSample[]): number[] {
 
 function readOperation(body: RecordValue): EnrollmentOperation {
   const studentId = uuid(body.studentId);
+  if (body.modelId !== MODEL_VERSION) {
+    throw new RequestError(400, 'incompatible-model',
+      'Use the updated face model for this enrollment.');
+  }
+  const modelVersion = MODEL_VERSION;
 
   switch (body.action) {
     case 'begin-enrollment': {
-      exactFields(body, ['action', 'studentId']);
+      exactFields(body, ['action', 'studentId', 'modelId']);
       return {
         action: body.action,
         studentId,
+        modelVersion,
         enrollmentId: randomUUID(),
         challenge: proposal(),
       };
     }
 
     case 'issue-enrollment-challenge': {
-      exactFields(body, ['action', 'studentId', 'enrollmentId', 'sampleNumber', 'previousChallengeId']);
+      exactFields(body, ['action', 'studentId', 'modelId', 'enrollmentId', 'sampleNumber', 'previousChallengeId']);
       if (typeof body.sampleNumber !== 'number' ||
           !Number.isInteger(body.sampleNumber) ||
           body.sampleNumber < 1 || body.sampleNumber > SAMPLE_COUNT) {
@@ -555,6 +605,7 @@ function readOperation(body: RecordValue): EnrollmentOperation {
       return {
         action: body.action,
         studentId,
+        modelVersion,
         enrollmentId: uuid(body.enrollmentId),
         sampleNumber: body.sampleNumber,
         previousChallengeId: uuid(body.previousChallengeId),
@@ -563,7 +614,7 @@ function readOperation(body: RecordValue): EnrollmentOperation {
     }
 
     case 'submit-enrollment': {
-      exactFields(body, ['action', 'studentId', 'enrollmentId', 'samples']);
+      exactFields(body, ['action', 'studentId', 'modelId', 'enrollmentId', 'samples']);
       const enrollmentId = uuid(body.enrollmentId);
       if (!Array.isArray(body.samples) || body.samples.length !== SAMPLE_COUNT) {
         throw invalidRequest('Three capture samples are required.');
@@ -580,16 +631,22 @@ function readOperation(body: RecordValue): EnrollmentOperation {
         return {
           action: body.action,
           studentId,
+          modelVersion,
           enrollmentId,
           // Store no raw sample set. DB independently verifies the exact
           // server-issued challenge IDs, order, plans, scope and expiry.
-          samples: samples.map(({ challengeId, completedChallenges, durationMs }) => ({
+          samples: samples.map(({
+            challengeId, completedChallenges, durationMs,
+            sampleCount, maximumPairDistance, sampleDurationMs,
+          }) => ({
             challengeId,
             completedChallenges,
             durationMs,
+            sampleCount,
+            maximumPairDistance,
+            sampleDurationMs,
           })),
           faceDescriptor: selected,
-          modelVersion: MODEL_VERSION,
           consistencyThreshold: CONSISTENCY_THRESHOLD,
         };
       } finally {
@@ -599,29 +656,30 @@ function readOperation(body: RecordValue): EnrollmentOperation {
 
     case 'enrollment-status':
     case 'cancel-enrollment': {
-      exactFields(body, ['action', 'studentId', 'enrollmentId']);
+      exactFields(body, ['action', 'studentId', 'modelId', 'enrollmentId']);
       return {
         action: body.action,
         studentId,
+        modelVersion,
         enrollmentId: uuid(body.enrollmentId),
       };
     }
 
     case 'find-enrollment': {
-      exactFields(body, ['action', 'studentId']);
+      exactFields(body, ['action', 'studentId', 'modelId']);
       // Future authenticated dashboard/status recovery; no gallery or list.
-      return { action: body.action, studentId };
+      return { action: body.action, studentId, modelVersion };
     }
 
     case 'review-enrollment': {
       const enrollmentId = uuid(body.enrollmentId);
       if (body.decision === 'reject') {
-        exactFields(body, ['action', 'studentId', 'enrollmentId', 'decision']);
-        return { action: body.action, studentId, enrollmentId, decision: 'reject' };
+        exactFields(body, ['action', 'studentId', 'modelId', 'enrollmentId', 'decision']);
+        return { action: body.action, studentId, modelVersion, enrollmentId, decision: 'reject' };
       }
 
       if (body.decision === 'approve') {
-        exactFields(body, ['action', 'studentId', 'enrollmentId', 'decision', 'attestation']);
+        exactFields(body, ['action', 'studentId', 'modelId', 'enrollmentId', 'decision', 'attestation']);
         if (!isRecord(body.attestation)) throw invalidRequest();
         exactFields(body.attestation, [
           'inPersonIdentityConfirmed', 'supervisedCaptureConfirmed', 'consentConfirmed',
@@ -636,6 +694,7 @@ function readOperation(body: RecordValue): EnrollmentOperation {
         return {
           action: body.action,
           studentId,
+          modelVersion,
           enrollmentId,
           decision: 'approve',
           attestation: {
@@ -671,7 +730,8 @@ function readDatabaseResult(data: unknown, operation: EnrollmentOperation): Reco
   if (!isRecord(data)) throw unavailable();
   if (data.ok === false) throw databaseRejection(data.errorCode);
 
-  if (data.ok !== true || !isUuid(data.studentId) ||
+  if (data.ok !== true || data.modelId !== operation.modelVersion ||
+      !isUuid(data.studentId) ||
       data.studentId.toLowerCase() !== operation.studentId ||
       !isUuid(data.enrollmentId) ||
       ('enrollmentId' in operation &&
@@ -682,6 +742,7 @@ function readDatabaseResult(data: unknown, operation: EnrollmentOperation): Reco
   const identity = {
     studentId: operation.studentId,
     enrollmentId: data.enrollmentId.toLowerCase(),
+    modelId: data.modelId as typeof MODEL_VERSION,
   };
 
   if (operation.action === 'begin-enrollment' ||
@@ -779,6 +840,9 @@ export default async function handler(
     const digest = sessionHash(req);
     body = readBody(req);
     operation = readOperation(body);
+    // Independent server-selected vector is retained; the three submitted
+    // vectors are no longer needed during the database call.
+    clearTemplate(null, body);
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), DATABASE_TIMEOUT_MS);
@@ -808,4 +872,5 @@ export default async function handler(
     clearTemplate(operation, body);
   }
 }
+
 
