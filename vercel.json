@@ -54,34 +54,6 @@
   ],
   "rewrites": [
     {
-      "source": "/api/auth",
-      "destination": "/api/otp"
-    },
-    {
-      "source": "/api/send-login-otp",
-      "destination": "/api/otp?pss_retired_otp=1"
-    },
-    {
-      "source": "/api/verify-login-otp",
-      "destination": "/api/otp?pss_retired_otp=1"
-    },
-    {
-      "source": "/api/send-signup-otp",
-      "destination": "/api/otp?pss_retired_otp=1"
-    },
-    {
-      "source": "/api/verify-signup-otp",
-      "destination": "/api/otp?pss_retired_otp=1"
-    },
-    {
-      "source": "/api/generate-signup-code",
-      "destination": "/api/otp?pss_retired_otp=1"
-    },
-    {
-      "source": "/api/get-signup-code",
-      "destination": "/api/otp?pss_retired_otp=1"
-    },
-    {
       "source": "/api/branches/:id",
       "destination": "/api/branches/index"
     }

@@ -1,456 +1,447 @@
-/**
- * PSS Trust — daily staff-supervised attendance.
- * Replace src/components/Attendance.tsx. Requires the staged attendance API
- * and the verified-session route gate in App.tsx. Keep the route and feature
- * flags disabled until the complete staging cutover has passed testing.
- *
- * No browser database client, biometric template, camera, GPS, or local token.
- * Branch/roster rights and date/duplicate handling are enforced by the server.
- * This screen is manual staff attendance, not automatic face attendance.
- */
-import React, { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowLeft, CalendarDays, CheckCircle2, ClipboardCheck, Loader2, RefreshCw, Search, ShieldCheck, AlertCircle } from 'lucide-react';
+import React, { useRef, useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Camera, CheckCircle2, AlertCircle, RefreshCw, ArrowLeft, Hash, MapPin, Loader2 } from 'lucide-react';
+import { supabase } from '../supabaseClient';
+import * as faceapi from 'face-api.js';
 
-interface AttendanceProps { onBack: () => void }
-
-const PAGE_SIZE = 30;
-const REQUEST_TIMEOUT_MS = 20_000;
-const STATUSES = ['present', 'absent', 'H', 'HP', 'W', 'E', 'unknown'] as const;
-type Status = typeof STATUSES[number];
-type Branch = { branchName: string; canView: true; canMark: boolean };
-type Student = { studentId: string; trustId: string; fullName: string; branchName: string; todayStatus: Status | null };
-type Roster = { branchName: string; todayDate: string; students: Student[]; nextCursor: string | null };
-type MarkReceipt = { studentId: string; date: string; status: 'present'; outcome: 'recorded' | 'already-present' };
-type View = 'checking' | 'staff' | 'student' | 'unavailable' | 'sign-in' | 'denied';
-type Operation = { action: 'list-branches' }
-  | { action: 'staff-roster'; branchName: string; search: string; afterStudentId: string | null; limit: number }
-  | { action: 'mark-present'; studentId: string; attestation: 'observed-in-person' };
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const STAFF = ['chairman', 'super_incharge', 'branch_incharge'];
-const BUTTON = 'inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
-const PRIMARY = BUTTON + ' bg-slate-900 text-white hover:bg-slate-800';
-const SECONDARY = BUTTON + ' border border-slate-200 bg-white text-slate-700 hover:bg-slate-50';
-const FIELD = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-teal-600 disabled:bg-slate-100';
-
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-function nonempty(value: unknown, max: number): value is string {
-  return typeof value === 'string' && value.trim().length > 0 && value.length <= max;
-}
-function uuid(value: unknown): value is string {
-  return typeof value === 'string' && UUID.test(value);
-}
-function date(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const year = Number(value.slice(0, 4));
-  if (year < 2000 || year > 2099) return false;
-  const parsed = new Date(value + 'T00:00:00.000Z');
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}
-function status(value: unknown): value is Status | null {
-  return value === null || (typeof value === 'string' && (STATUSES as readonly string[]).includes(value));
+interface AttendanceProps {
+  onBack: () => void;
 }
 
-class AttendanceError extends Error {
-  constructor(public readonly status: number, public readonly code = '') {
-    super('Attendance request failed');
-  }
-}
-function invalidReply(): never { throw new AttendanceError(503); }
+const MODEL_URL = '/models';
 
-async function post(path: '/api/auth' | '/api/attendance', body: Operation | { action: 'session' }, signal: AbortSignal): Promise<Record<string, unknown>> {
-  const response = await fetch(path, {
-    method: 'POST',
-    mode: 'same-origin',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    redirect: 'error',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(body),
-    signal,
-  });
-  // Do not show SQL diagnostics, arbitrary response text, or unvalidated data.
-  if (!response.ok) {
-    const payload: unknown = await response.json().catch(() => null);
-    throw new AttendanceError(response.status, record(payload) && typeof payload.code === 'string' ? payload.code : '');
-  }
-  const payload: unknown = await response.json();
-  if (!record(payload) || payload.success !== true) invalidReply();
-  return payload;
-}
-
-function parseBranches(payload: Record<string, unknown>): { todayDate: string; branches: Branch[] } {
-  if (!date(payload.todayDate) || !Array.isArray(payload.branches) || payload.branches.length > 100) invalidReply();
-  const branches: Branch[] = payload.branches.map((item: unknown) => {
-    if (!record(item) || !nonempty(item.branchName, 120) || item.canView !== true || typeof item.canMark !== 'boolean') invalidReply();
-    return { branchName: item.branchName, canView: true, canMark: item.canMark };
-  });
-  if (new Set(branches.map(item => item.branchName)).size !== branches.length) invalidReply();
-  return { todayDate: payload.todayDate, branches };
-}
-
-function parseRoster(payload: Record<string, unknown>, branchName: string, after: string | null): Roster {
-  if (payload.branchName !== branchName || !date(payload.todayDate) ||
-      !Array.isArray(payload.students) || payload.students.length > PAGE_SIZE) invalidReply();
-  let previous = after;
-  const students: Student[] = payload.students.map((item: unknown) => {
-    if (!record(item) || !uuid(item.studentId) || !nonempty(item.trustId, 80) ||
-        !nonempty(item.fullName, 200) || item.branchName !== branchName || !status(item.todayStatus)) invalidReply();
-    const studentId = item.studentId.toLowerCase();
-    if (previous !== null && studentId <= previous) invalidReply();
-    previous = studentId;
-    return { studentId, trustId: item.trustId, fullName: item.fullName, branchName, todayStatus: item.todayStatus };
-  });
-  const cursor = payload.nextCursor;
-  if (cursor !== null && (!uuid(cursor) || students.length !== PAGE_SIZE || cursor.toLowerCase() !== students[students.length - 1]?.studentId)) invalidReply();
-  return { branchName, todayDate: payload.todayDate, students, nextCursor: typeof cursor === 'string' ? cursor.toLowerCase() : null };
-}
-
-function parseMark(payload: Record<string, unknown>, studentId: string): MarkReceipt {
-  if (payload.studentId !== studentId || !date(payload.date) || payload.status !== 'present' ||
-      (payload.outcome !== 'recorded' && payload.outcome !== 'already-present')) invalidReply();
-  return { studentId, date: payload.date, status: 'present', outcome: payload.outcome };
-}
-
-function message(error: unknown): string {
-  if (error instanceof AttendanceError) {
-    if (error.status === 401) return 'Your verified session is no longer available. Sign in again.';
-    if (error.status === 403) return 'Your account does not have permission for this attendance action.';
-    if (error.status === 409) return error.code === 'existing_record'
-      ? 'An attendance record already exists for this student and date. It was not changed.'
-      : 'This attendance action cannot be completed in its current state.';
-    if (error.status === 429) return 'Too many requests. Please wait at least one minute before refreshing.';
-    if (error.status === 400) return 'The attendance request was rejected. Refresh and check your selection.';
-  }
-  return 'Attendance is temporarily unavailable. Check your connection and try refreshing.';
-}
-
-function statusLabel(value: Status | null): string {
-  switch (value) {
-    case null: return 'Not recorded';
-    case 'present': return 'Present';
-    case 'absent': return 'Absent';
-    case 'unknown': return 'Other (historical)';
-    default: return 'Recorded (' + value + ')';
-  }
-}
-
-/** Display a calendar date without shifting it through the browser time zone. */
-function displayDate(value: string): string {
-  return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
-    .format(new Date(value + 'T00:00:00Z'));
-}
-
-/** UX-only midnight guard. Server date remains authoritative. */
-function apparentIndiaDate(): string {
-  const parts = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value ?? '';
-  return get('year') + '-' + get('month') + '-' + get('day');
+// ── Haversine formula — returns distance in meters between two coordinates ──
+function getDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 export default function Attendance({ onBack }: AttendanceProps) {
-  const [view, setView] = useState<View>('checking');
-  const [busy, setBusy] = useState(false);
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [today, setToday] = useState('');
-  const [branchName, setBranchName] = useState('');
-  const [search, setSearch] = useState('');
-  const [submittedSearch, setSubmittedSearch] = useState('');
-  const [roster, setRoster] = useState<Roster | null>(null);
-  const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [observed, setObserved] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const active = useRef<AbortController | null>(null);
-  const mounted = useRef(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const faceapiRef = useRef<any>(null);
 
-  const branch = branches.find(item => item.branchName === branchName);
-  const student = roster?.students.find(item => item.studentId === selected);
-  const busyNow = () => busy || active.current !== null;
+  const [isModelsLoaded, setIsModelsLoaded] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [faceDetected, setFaceDetected] = useState(false);
+  const [sid, setSid] = useState('');
+  const [student, setStudent] = useState<any>(null);
+  const [step, setStep] = useState(1);
 
-  function resetRoster() {
-    setRoster(null);
-    setPage(1);
-    setSelected(null);
-    setObserved(false);
-  }
+  // ── Geofence state ────────────────────────────────────────────────────────
+  const [geoStatus, setGeoStatus] = useState<'idle' | 'checking' | 'allowed' | 'denied'>('idle');
+  const [geoMessage, setGeoMessage] = useState<string | null>(null);
 
-  function fail(error: unknown, marking: boolean) {
-    // Fail closed on read/write error. Require a fresh roster before marking.
-    resetRoster();
-    setNotice('');
-    if (error instanceof AttendanceError && (error.status === 401 || error.status === 403)) {
-      setBranches([]);
-      setBranchName('');
-      setToday('');
-      setView(error.status === 401 ? 'sign-in' : 'denied');
-    }
-    const extra = marking
-      ? ' Check the current roster before trying another mark; the earlier request may have completed.'
-      : '';
-    setError(message(error) + extra);
-  }
-
-  async function run(task: (signal: AbortSignal) => Promise<void>, marking = false) {
-    if (!mounted.current || active.current) return;
-    const controller = new AbortController();
-    active.current = controller;
-    setBusy(true);
-    setError('');
-    setNotice('');
-    const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-    try {
-      await task(controller.signal);
-      if (controller.signal.aborted) throw new AttendanceError(503);
-    } catch (error) {
-      if (mounted.current && active.current === controller) fail(error, marking);
-    } finally {
-      window.clearTimeout(timeout);
-      if (active.current === controller) {
-        active.current = null;
-        if (mounted.current) setBusy(false);
-      }
-    }
-  }
-
-  function current(signal: AbortSignal) {
-    return mounted.current && active.current?.signal === signal && !signal.aborted;
-  }
-
-  async function initialize() {
-    if (!mounted.current || active.current) return;
-    setView('checking');
-    setBranches([]);
-    setBranchName('');
-    setToday('');
-    setSearch('');
-    setSubmittedSearch('');
-    resetRoster();
-    await run(async signal => {
-      try {
-        const session = await post('/api/auth', { action: 'session' }, signal);
-        if (!current(signal)) return;
-        if (session.authenticated === false) { setView('sign-in'); return; }
-        if (session.authenticated !== true || !record(session.user) ||
-            typeof session.expiresAt !== 'number' || !Number.isSafeInteger(session.expiresAt) ||
-            session.expiresAt <= Date.now()) invalidReply();
-        if (session.user.role === 'student') { setView('student'); return; }
-        if (typeof session.user.role !== 'string' || !STAFF.includes(session.user.role)) {
-          setView('denied');
-          return;
-        }
-        const data = parseBranches(await post('/api/attendance', { action: 'list-branches' }, signal));
-        if (!current(signal)) return;
-        setBranches(data.branches);
-        setToday(data.todayDate);
-        setView('staff');
-      } catch (error) {
-        if (mounted.current && active.current?.signal === signal) setView('unavailable');
-        throw error;
-      }
-    });
-  }
-
+  // ── Load face-api models ─────────────────────────────────────────────────
   useEffect(() => {
-    mounted.current = true;
-    void initialize();
-    return () => {
-      mounted.current = false;
-      active.current?.abort();
-      active.current = null;
+    const loadModels = async () => {
+      try {
+        faceapiRef.current = faceapi;
+        await faceapi.tf.ready();
+        await Promise.all([
+          faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
+          faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+          faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+        ]);
+        setIsModelsLoaded(true);
+      } catch (err) {
+        console.error('Model load error:', err);
+        setError('Failed to load face detection models. Please refresh the page.');
+      }
     };
-    // New mount is keyed by the parent verified-session gate.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    loadModels();
+    return () => { stopVideo(); };
   }, []);
 
-  async function loadRoster(name: string, term: string, cursor: string | null, nextPage: number) {
-    if (busyNow() || !branches.some(item => item.branchName === name && item.canView)) return;
-    resetRoster();
-    setSubmittedSearch(term);
-    await run(async signal => {
-      const data = parseRoster(await post('/api/attendance', {
-        action: 'staff-roster', branchName: name, search: term, afterStudentId: cursor, limit: PAGE_SIZE,
-      }, signal), name, cursor);
-      if (!current(signal)) return;
-      setToday(data.todayDate);
-      setRoster(data);
-      setPage(nextPage);
-    });
-  }
+  // ── Start/stop camera ────────────────────────────────────────────────────
+  const startVideo = () => {
+    navigator.mediaDevices.getUserMedia({ video: {} })
+      .then(stream => {
+        if (videoRef.current) videoRef.current.srcObject = stream;
+      })
+      .catch(() => setError('Could not access camera. Please check permissions.'));
+  };
 
-  async function markPresent() {
-    if (busyNow() || view !== 'staff' || !branch?.canMark || !roster || !student ||
-        roster.branchName !== branchName || student.todayStatus !== null || !observed) return;
-    if (roster.todayDate !== apparentIndiaDate()) {
-      resetRoster();
-      setError('The date may have changed. Refresh the roster before marking attendance.');
-      return;
+  const stopVideo = () => {
+    if (videoRef.current?.srcObject) {
+      (videoRef.current.srcObject as MediaStream).getTracks().forEach(t => t.stop());
     }
-    const target = student.studentId;
-    const displayedDate = roster.todayDate;
-    setObserved(false);
-    await run(async signal => {
-      const receipt = parseMark(await post('/api/attendance', {
-        action: 'mark-present', studentId: target, attestation: 'observed-in-person',
-      }, signal), target);
-      if (!current(signal)) return;
-      setSelected(null);
-      setObserved(false);
-      // An interrupted or midnight-crossing write is never automatically retried.
-      if (receipt.date !== displayedDate) {
-        resetRoster();
-        setToday(receipt.date);
-        setNotice('Server confirmed ' + statusLabel(receipt.status).toLowerCase() + ' for ' + displayDate(receipt.date) + '. Refresh for the current roster.');
+  };
+
+  useEffect(() => {
+    if (step === 2) startVideo();
+  }, [step]);
+
+  // ── Face detection loop ──────────────────────────────────────────────────
+  useEffect(() => {
+    let intervalId: any;
+    if (step === 2 && isModelsLoaded && faceapiRef.current) {
+      intervalId = setInterval(async () => {
+        if (videoRef.current && videoRef.current.readyState === 4) {
+          const detections = await faceapiRef.current
+            .detectSingleFace(videoRef.current)
+            .withFaceLandmarks()
+            .withFaceDescriptor();
+          setFaceDetected(!!detections);
+        }
+      }, 500);
+    }
+    return () => clearInterval(intervalId);
+  }, [step, isModelsLoaded]);
+
+  // ── STEP 1: Verify SID + run geofence check ──────────────────────────────
+  const handleVerifyId = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsVerifying(true);
+    setError(null);
+    setGeoStatus('idle');
+    setGeoMessage(null);
+
+    try {
+      // 1. Fetch student
+      const { data: studentData, error: fetchError } = await supabase
+        .from('students')
+        .select('*')
+        .eq('trust_id', sid.trim().toUpperCase())
+        .single();
+      if (fetchError) throw new Error('Student not found. Please check your SID.');
+
+      // 2. Fetch branch geofence for this student's branch
+      const { data: branchData } = await supabase
+        .from('branches')
+        .select('name, latitude, longitude, radius')
+        .eq('name', studentData.trust_branch)
+        .single();
+
+      // 3. If branch has no geofence configured, allow through
+      if (!branchData || branchData.latitude === null || branchData.longitude === null) {
+        setStudent(studentData);
+        setStep(2);
+        setIsVerifying(false);
         return;
       }
-      setRoster(previous => previous && previous.todayDate === receipt.date
-        ? { ...previous, students: previous.students.map(item => item.studentId === target ? { ...item, todayStatus: 'present' } : item) }
-        : null);
-      setNotice((receipt.outcome === 'already-present' ? 'Attendance was already recorded' : 'Attendance recorded') + ' for ' + displayDate(receipt.date) + '.');
-    }, true);
-  }
 
-  const chooseBranch = (name: string) => {
-    if (busyNow()) return;
-    setBranchName(name);
-    setSearch('');
-    setSubmittedSearch('');
-    resetRoster();
-    setNotice('');
-    setError('');
-    if (name) void loadRoster(name, '', null, 1);
+      // 4. Run geofence check
+      setGeoStatus('checking');
+      setIsVerifying(false); // release button while waiting for GPS
+
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const { latitude: userLat, longitude: userLon, accuracy } = position.coords;
+          const distance = getDistanceMeters(
+            userLat, userLon,
+            branchData.latitude, branchData.longitude
+          );
+          const allowedRadius = branchData.radius ?? 100;
+
+          if (distance <= allowedRadius) {
+            setGeoStatus('allowed');
+            setGeoMessage(`✓ Location verified — ${Math.round(distance)}m from ${branchData.name} centre`);
+            setStudent(studentData);
+            // Small delay so user sees the green confirmation
+            setTimeout(() => setStep(2), 1000);
+          } else {
+            setGeoStatus('denied');
+            setError(
+              `You are ${Math.round(distance)}m away from the ${branchData.name} branch. ` +
+              `You must be within ${allowedRadius}m to mark attendance.`
+            );
+          }
+        },
+        (geoError) => {
+          setGeoStatus('idle');
+          let msg = 'Unable to get your location.';
+          if (geoError.code === 1) msg = 'Location permission denied. Please allow location access and try again.';
+          if (geoError.code === 2) msg = 'Location unavailable. Please check your GPS and try again.';
+          if (geoError.code === 3) msg = 'Location request timed out. Please try again.';
+          setError(msg);
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 0,
+        }
+      );
+
+    } catch (err: any) {
+      setError(err.message);
+      setIsVerifying(false);
+      setGeoStatus('idle');
+    }
   };
 
-  const submitSearch = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (branch) void loadRoster(branch.branchName, search.trim(), null, 1);
+  // ── STEP 2: Face verification + attendance insert ─────────────────────────
+  const verifyFace = async () => {
+    if (!videoRef.current || !student || !isModelsLoaded || !faceapiRef.current) return;
+    setIsVerifying(true);
+    setError(null);
+
+    try {
+      const faceApi = faceapiRef.current;
+
+      // Detect face
+      const detection = await faceApi
+        .detectSingleFace(videoRef.current, new faceApi.SsdMobilenetv1Options({ minConfidence: 0.3 }))
+        .withFaceLandmarks()
+        .withFaceDescriptor();
+
+      if (!detection) {
+        setError('No face detected. Please look directly at the camera.');
+        setIsVerifying(false);
+        return;
+      }
+
+      // Fetch stored face descriptor
+      const { data: storedFace, error: fetchErr } = await supabase
+        .from('attendance_faces')
+        .select('face_descriptor')
+        .eq('student_id', student.id)
+        .single();
+
+      if (fetchErr || !storedFace) {
+        setError('No registered face found. Please register your face first.');
+        setIsVerifying(false);
+        return;
+      }
+
+      // Compare faces
+      const storedDescriptor = new Float32Array(storedFace.face_descriptor);
+      const distance = faceApi.euclideanDistance(detection.descriptor, storedDescriptor);
+
+      if (distance > 0.6) {
+        setError(`Face did not match. Please try again. (distance: ${distance.toFixed(2)})`);
+        setIsVerifying(false);
+        return;
+      }
+
+      // Check if already marked today
+      const today = new Date().toISOString().split('T')[0];
+      const { data: existing } = await supabase
+        .from('attendance')
+        .select('id')
+        .eq('student_id', student.id)
+        .gte('created_at', today)
+        .maybeSingle();
+
+      if (existing) {
+        setError('Attendance already marked for today.');
+        setIsVerifying(false);
+        return;
+      }
+
+      // Insert attendance record
+      const { error: insertError } = await supabase
+        .from('attendance')
+        .insert([{ student_id: student.id, status: 'present', method: 'face_recognition' }]);
+
+      if (insertError) throw insertError;
+
+      // The Postgres trigger will auto-update trust_attendance_percentage on the
+      // students table. We also do it here immediately so the UI reflects it instantly
+      // if the student opens FeeApplication in the same session.
+      const { data: allLogs } = await supabase
+        .from('attendance')
+        .select('status')
+        .eq('student_id', student.id);
+
+      if (allLogs && allLogs.length > 0) {
+        // Fixed denominator of 365 — matches the Student Attendance page formula exactly
+        const presentDays = allLogs.reduce((acc: number, log: any) => {
+          if (log.status === 'present') return acc + 1;
+          if (log.status === 'H' || log.status === 'HP') return acc + 0.5;
+          return acc;
+        }, 0);
+        const pct = parseFloat(((presentDays / 365) * 100).toFixed(2));
+        await supabase
+          .from('students')
+          .update({ trust_attendance_percentage: pct })
+          .eq('id', student.id);
+      }
+
+      setIsSuccess(true);
+      stopVideo();
+      setTimeout(onBack, 3000);
+
+    } catch (err: any) {
+      setError('Verification failed: ' + err.message);
+    } finally {
+      setIsVerifying(false);
+    }
   };
 
+  // ─────────────────────────────────────────────────────────────────────────
   return (
-    <section className="min-h-screen bg-slate-50 px-4 py-10 sm:px-6">
-      <div className="mx-auto max-w-4xl space-y-5">
-        <button type="button" onClick={onBack} className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900">
-          <ArrowLeft className="h-5 w-5" aria-hidden="true" /> Back to Home
+    <div className="min-h-screen bg-[#F8FAFC] py-12 px-6 lg:px-8">
+      <div className="max-w-md mx-auto">
+        <button
+          onClick={onBack}
+          className="flex items-center gap-2 text-slate-500 hover:text-slate-900 font-bold mb-8 transition-colors"
+        >
+          <ArrowLeft className="w-5 h-5" />
+          <span>Back to Home</span>
         </button>
-        <header className="rounded-3xl bg-slate-900 p-6 text-white sm:p-8">
-          <div className="flex items-center gap-3">
-            <ClipboardCheck className="h-7 w-7 text-teal-300" aria-hidden="true" />
-            <h1 className="text-2xl font-bold">Daily Attendance</h1>
-          </div>
-          <p className="mt-3 text-sm text-slate-300">In-person attendance, recorded by authorized PSS Trust staff.</p>
-          {view === 'staff' && today && <p className="mt-4 flex items-center gap-2 text-sm font-medium text-teal-200"><CalendarDays className="h-4 w-4" aria-hidden="true" />{displayDate(today)} · India time</p>}
-        </header>
 
-        {error && <div role="alert" className="flex gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" /><span>{error}</span></div>}
-        {notice && <div role="status" className="flex gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" /><span>{notice}</span></div>}
-        {view === 'checking' && <div role="status" className="rounded-2xl bg-white p-8 text-center text-sm text-slate-600"><Loader2 className="mx-auto mb-3 h-6 w-6 animate-spin" aria-hidden="true" />{busy ? 'Checking your session and permissions…' : 'Unable to verify attendance access.'}{!busy && <button className={SECONDARY + ' mt-4'} type="button" onClick={() => void initialize()}>Retry</button>}</div>}
+        <AnimatePresence mode="wait">
 
-        {view === 'student' && (
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
-            <h2 className="text-lg font-semibold text-slate-900">Attend in person</h2>
-            <p className="text-sm leading-relaxed text-slate-600">Ask an authorized branch staff member to record your attendance. Student self-marking and automatic face attendance are not enabled.</p>
-            <Link to="/student-attendance" className={PRIMARY}>View my attendance</Link>
-          </div>
-        )}
-
-        {(view === 'sign-in' || view === 'denied' || view === 'unavailable') && (
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
-            <h2 className="text-lg font-semibold text-slate-900">{view === 'sign-in' ? 'Sign-in required' : view === 'denied' ? 'Access restricted' : 'Service unavailable'}</h2>
-            <p className="text-sm text-slate-600">Attendance requires a verified account and the appropriate branch permissions.</p>
-            <div className="flex flex-wrap gap-3">
-              <button type="button" disabled={busy} className={SECONDARY} onClick={() => void initialize()}><RefreshCw className="h-4 w-4" aria-hidden="true" /> Recheck access</button>
-              {view === 'sign-in' && <><Link className={PRIMARY} to="/admin-login">Staff sign-in</Link><Link className={SECONDARY} to="/signup">Student sign-in</Link></>}
-              <Link to="/contact-us" className={SECONDARY}>Contact PSS Trust</Link>
-            </div>
-          </div>
-        )}
-
-        {view === 'staff' && (
-          <div className="space-y-5">
-            <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6" aria-busy={busy}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold text-slate-900">Branch attendance</h2>
-                <button type="button" disabled={busy} className={SECONDARY} onClick={() => void initialize()}><RefreshCw className="h-4 w-4" aria-hidden="true" /> Refresh permissions</button>
+          {/* ── STEP 1: SID Entry ─────────────────────────────────────────── */}
+          {step === 1 && (
+            <motion.div
+              key="step1"
+              initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}
+              className="bg-white rounded-3xl shadow-xl border border-slate-100 overflow-hidden"
+            >
+              <div className="bg-slate-900 p-8 text-white">
+                <h1 className="text-2xl font-bold mb-2">Daily Attendance</h1>
+                <p className="text-slate-400 text-sm">Enter your SID to proceed</p>
               </div>
-              {branches.length === 0 ? <p className="text-sm text-slate-600">No attendance branches have been assigned to your account. Contact the Trust administrator.</p> : (
-                <>
-                  <label className="block space-y-2">
-                    <span className="text-sm font-semibold text-slate-700">Select branch</span>
-                    <select value={branchName} className={FIELD} disabled={busy} onChange={event => chooseBranch(event.target.value)}>
-                      <option value="">Choose an assigned branch</option>
-                      {branches.map(item => <option key={item.branchName} value={item.branchName}>{item.branchName}{!item.canMark ? ' (view only)' : ''}</option>)}
-                    </select>
-                  </label>
-                  {branch && (
-                    <>
-                      <div className="flex items-center gap-2 text-sm text-slate-600"><ShieldCheck className="h-4 w-4 text-teal-700" aria-hidden="true" />{branch.canMark ? 'View and record attendance' : 'View only — marking is not permitted'}</div>
-                      <form onSubmit={submitSearch} className="flex flex-wrap items-end gap-3">
-                        <label className="min-w-[12rem] flex-1 space-y-2">
-                          <span className="text-sm font-semibold text-slate-700">Find student by name or SID</span>
-                          <input type="search" maxLength={80} autoComplete="off" className={FIELD} value={search} disabled={busy} onChange={event => setSearch(event.target.value)} />
-                        </label>
-                        <button type="submit" disabled={busy} className={PRIMARY}><Search className="h-4 w-4" aria-hidden="true" /> Search</button>
-                        <button type="button" disabled={busy} className={SECONDARY} onClick={() => void loadRoster(branch.branchName, submittedSearch, null, 1)}>Refresh roster</button>
-                      </form>
-                    </>
-                  )}
-                </>
-              )}
-            </div>
 
-            {busy && <div role="status" className="flex items-center gap-2 text-sm text-slate-600"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Please wait for the server…</div>}
-            {roster && branch && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-                <h2 className="text-lg font-semibold text-slate-900">Student roster</h2>
-                <p className="mt-1 text-sm text-slate-500">{displayDate(roster.todayDate)} · Page {page}{submittedSearch ? ' · Filtered results' : ''}</p>
-                {roster.students.length === 0 ? <p className="mt-5 text-sm text-slate-600">No students found in this page of the assigned branch.</p> : (
-                  <ul className="mt-4 divide-y divide-slate-100">
-                    {roster.students.map(item => (
-                      <li key={item.studentId} className="flex flex-wrap items-center justify-between gap-3 py-4">
-                        <div className="min-w-0 flex-1">
-                          <p className="break-words font-semibold text-slate-900">{item.fullName}</p>
-                          <p className="mt-1 break-words text-xs text-slate-500">SID: {item.trustId}</p>
-                        </div>
-                        <span className={'rounded-full px-3 py-1 text-xs font-medium ' + (item.todayStatus === 'present' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600')}>{statusLabel(item.todayStatus)}</span>
-                        {branch.canMark && item.todayStatus === null && <button type="button" disabled={busy} className={SECONDARY} aria-pressed={selected === item.studentId} onClick={() => { setSelected(item.studentId); setObserved(false); setNotice(''); setError(''); }}>Select</button>}
-                      </li>
-                    ))}
-                  </ul>
+              <form onSubmit={handleVerifyId} className="p-8 space-y-6">
+                <div>
+                  <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">SID</label>
+                  <div className="relative">
+                    <Hash className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                    <input
+                      required
+                      type="text"
+                      value={sid}
+                      onChange={(e) => setSid(e.target.value)}
+                      placeholder="Enter SID e.g. 2023-BHEL-001"
+                      className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-100 bg-slate-50 focus:bg-white focus:border-slate-300 outline-none transition-all"
+                    />
+                  </div>
+                </div>
+
+                {/* Geofence checking indicator */}
+                {geoStatus === 'checking' && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+                    className="flex items-center gap-3 bg-blue-50 border border-blue-100 p-4 rounded-xl text-blue-700"
+                  >
+                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                    <div>
+                      <p className="text-sm font-bold">Checking your location…</p>
+                      <p className="text-xs text-blue-500 mt-0.5">Please allow location access if prompted</p>
+                    </div>
+                  </motion.div>
                 )}
-                <div className="mt-4 flex flex-wrap gap-3">
-                  {page > 1 && <button type="button" className={SECONDARY} disabled={busy} onClick={() => void loadRoster(branchName, submittedSearch, null, 1)}>First page</button>}
-                  {roster.nextCursor && <button type="button" className={SECONDARY} disabled={busy} onClick={() => void loadRoster(branchName, submittedSearch, roster.nextCursor, page + 1)}>Next page</button>}
-                </div>
-              </div>
-            )}
 
-            {student && roster && branch?.canMark && student.todayStatus === null && (
-              <div className="space-y-4 rounded-2xl border-2 border-teal-200 bg-white p-5 sm:p-6">
-                <h2 className="text-lg font-semibold text-slate-900">Confirm in-person attendance</h2>
-                <dl className="grid gap-2 text-sm text-slate-700 sm:grid-cols-2">
-                  <div><dt className="font-semibold">Student</dt><dd className="break-words">{student.fullName}</dd></div>
-                  <div><dt className="font-semibold">SID</dt><dd className="break-words">{student.trustId}</dd></div>
-                  <div><dt className="font-semibold">Branch</dt><dd className="break-words">{student.branchName}</dd></div>
-                  <div><dt className="font-semibold">Roster date (IST)</dt><dd>{displayDate(roster.todayDate)}</dd></div>
-                </dl>
-                <label className="flex items-start gap-3 rounded-xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-800">
-                  <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-teal-700" checked={observed} disabled={busy} onChange={event => setObserved(event.target.checked)} />
-                  <span>I personally observed this student present in person and confirm the selected identity. I understand that the server records the actual India calendar date at submission.</span>
-                </label>
-                <div className="flex flex-wrap gap-3">
-                  <button type="button" className={PRIMARY} disabled={busy || !observed} onClick={() => void markPresent()}><CheckCircle2 className="h-5 w-5" aria-hidden="true" /> Mark present</button>
-                  <button type="button" className={SECONDARY} disabled={busy} onClick={() => { setSelected(null); setObserved(false); }}>Cancel</button>
+                {/* Geofence success */}
+                {geoStatus === 'allowed' && geoMessage && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+                    className="flex items-center gap-3 bg-emerald-50 border border-emerald-100 p-4 rounded-xl text-emerald-700"
+                  >
+                    <MapPin className="w-5 h-5 shrink-0" />
+                    <p className="text-sm font-bold">{geoMessage}</p>
+                  </motion.div>
+                )}
+
+                {/* Error (includes geofence denial) */}
+                {error && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+                    className="flex items-start gap-3 text-red-600 bg-red-50 border border-red-100 p-4 rounded-xl text-sm"
+                  >
+                    <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                    <p>{error}</p>
+                  </motion.div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isVerifying || geoStatus === 'checking'}
+                  className="w-full py-4 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {isVerifying || geoStatus === 'checking'
+                    ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    : <span>Next: Face Verification</span>}
+                </button>
+              </form>
+            </motion.div>
+          )}
+
+          {/* ── STEP 2: Face Scan ─────────────────────────────────────────── */}
+          {step === 2 && (
+            <motion.div
+              key="step2"
+              initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}
+              className="bg-white rounded-3xl shadow-xl border border-slate-100 overflow-hidden p-8 text-center"
+            >
+              <h2 className="text-2xl font-bold text-slate-900 mb-1">Face Verification</h2>
+              <p className="text-slate-500 mb-2">Hello, {student?.full_name}</p>
+
+              {/* Location badge */}
+              {geoMessage && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 text-xs font-bold rounded-full mb-6">
+                  <MapPin className="w-3.5 h-3.5" />
+                  {geoMessage}
                 </div>
-                <p className="text-xs leading-relaxed text-slate-500">Existing records are not overwritten. Contact authorized staff to resolve any attendance correction.</p>
+              )}
+
+              <div className="relative w-64 h-64 mx-auto mb-8">
+                <div className={`w-full h-full rounded-full overflow-hidden border-4 transition-colors duration-300 ${faceDetected ? 'border-emerald-500' : 'border-red-500'}`}>
+                  <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover scale-x-[-1]" />
+                </div>
+                {isVerifying && (
+                  <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center">
+                    <RefreshCw className="w-10 h-10 text-white animate-spin" />
+                  </div>
+                )}
+                {isSuccess && (
+                  <div className="absolute inset-0 rounded-full bg-emerald-500/90 flex items-center justify-center">
+                    <CheckCircle2 className="w-16 h-16 text-white" />
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        )}
+
+              {error && (
+                <div className="flex items-center gap-2 text-red-600 bg-red-50 p-4 rounded-xl mb-6 text-sm">
+                  <AlertCircle className="w-5 h-5 shrink-0" /><p>{error}</p>
+                </div>
+              )}
+
+              {!isSuccess && (
+                <div className="space-y-4">
+                  <button
+                    onClick={verifyFace}
+                    disabled={!isModelsLoaded || isVerifying || !faceDetected}
+                    className="w-full py-4 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    {isVerifying
+                      ? <span>Verifying...</span>
+                      : <><Camera className="w-5 h-5" /><span>Mark Attendance</span></>}
+                  </button>
+                  <button
+                    onClick={() => { stopVideo(); setStep(1); setError(null); setFaceDetected(false); setGeoStatus('idle'); setGeoMessage(null); }}
+                    className="w-full py-4 bg-slate-100 text-slate-600 font-bold rounded-xl hover:bg-slate-200 transition-all"
+                  >
+                    Back
+                  </button>
+                </div>
+              )}
+
+              {isSuccess && (
+                <div className="space-y-2">
+                  <p className="text-emerald-600 font-bold text-xl">Attendance Marked!</p>
+                  <p className="text-slate-400 text-sm">Redirecting to home...</p>
+                </div>
+              )}
+
+              {!isModelsLoaded && !error && (
+                <p className="mt-4 text-slate-400 text-sm animate-pulse">Loading face detection models...</p>
+              )}
+            </motion.div>
+          )}
+
+        </AnimatePresence>
       </div>
-    </section>
+    </div>
   );
 }

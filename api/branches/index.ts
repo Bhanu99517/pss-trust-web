@@ -1,29 +1,90 @@
-/**
- * PSS Trust — retired legacy branch-administration endpoint.
- * Replace api/branches/index.ts in full.
- *
- * The old endpoint exposed privileged branch reads and mutations.
- * This replacement rejects every request (including rewritten branch-ID
- * routes) without reading or modifying database records or locations.
- *
- * Approved staff use POST /api/attendance with action "list-branches"
- * to obtain only their assigned attendance-view/mark permissions.
- * Public branch listings or branch administration need separate,
- * explicitly authorized, field-limited APIs. Do not restore this handler.
- */
-import type { VercelResponse } from '@vercel/node';
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { createClient } from '@supabase/supabase-js';
 
-export default function handler(_req: unknown, res: VercelResponse): void {
-  res.setHeader('Cache-Control', 'private, no-store, max-age=0');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-  res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+const supabaseAdmin = createClient(
+  process.env.VITE_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  { auth: { autoRefreshToken: false, persistSession: false } }
+);
 
-  res.status(410).json({
-    success: false,
-    code: 'legacy-endpoint-retired',
-    error: 'This branch-management endpoint is retired. Contact PSS Trust for assistance.',
-  });
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+
+  // Extract optional id from URL: /api/branches or /api/branches/<uuid>
+  const urlParts = (req.url || '').split('?')[0].split('/').filter(Boolean);
+  // urlParts = ['api', 'branches'] or ['api', 'branches', '<uuid>']
+  const id = urlParts.length >= 3 ? urlParts[2] : null;
+
+  // ── PATCH /api/branches/<id>  →  update ──────────────────────────────────
+  if (req.method === 'PATCH' && id) {
+    const { name, latitude, longitude, radius } = req.body ?? {};
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ success: false, error: 'Branch name is required.' });
+    }
+    const { data, error } = await supabaseAdmin
+      .from('branches')
+      .update({
+        name: String(name).trim(),
+        latitude: latitude !== undefined ? latitude : null,
+        longitude: longitude !== undefined ? longitude : null,
+        radius: radius !== undefined ? radius : 100,
+      })
+      .eq('id', id)
+      .select()
+      .single();
+    if (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({ success: false, error: `Branch "${name}" already exists.` });
+      }
+      return res.status(500).json({ success: false, error: error.message });
+    }
+    if (!data) return res.status(404).json({ success: false, error: 'Branch not found.' });
+    return res.json({ success: true, branch: data });
+  }
+
+  // ── DELETE /api/branches/<id>  →  delete ─────────────────────────────────
+  if (req.method === 'DELETE' && id) {
+    const { error } = await supabaseAdmin
+      .from('branches')
+      .delete()
+      .eq('id', id);
+    if (error) return res.status(500).json({ success: false, error: error.message });
+    return res.json({ success: true });
+  }
+
+  // ── GET /api/branches  →  list all ───────────────────────────────────────
+  if (req.method === 'GET') {
+    const { data, error } = await supabaseAdmin
+      .from('branches')
+      .select('*')
+      .order('name', { ascending: true });
+    if (error) return res.status(500).json({ success: false, error: error.message });
+    return res.json({ success: true, branches: data });
+  }
+
+  // ── POST /api/branches  →  create ────────────────────────────────────────
+  if (req.method === 'POST') {
+    const { name, latitude, longitude, radius } = req.body ?? {};
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ success: false, error: 'Branch name is required.' });
+    }
+    const { data, error } = await supabaseAdmin
+      .from('branches')
+      .insert([{
+        name: String(name).trim(),
+        latitude: latitude !== undefined ? latitude : null,
+        longitude: longitude !== undefined ? longitude : null,
+        radius: radius !== undefined ? radius : 100,
+      }])
+      .select()
+      .single();
+    if (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({ success: false, error: `Branch "${name}" already exists.` });
+      }
+      return res.status(500).json({ success: false, error: error.message });
+    }
+    return res.status(201).json({ success: true, branch: data });
+  }
+
+  return res.status(405).json({ error: 'Method not allowed' });
 }
