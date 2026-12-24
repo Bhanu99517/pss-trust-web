@@ -1,14 +1,13 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Camera, CheckCircle2, AlertCircle, RefreshCw, ArrowLeft, Hash, MapPin, Loader2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Hash, MapPin, Loader2 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
-import * as faceapi from 'face-api.js';
+import FaceCapture, { type CapturedFace } from './FaceCapture';
+import { compareFaceConsensus, FACE_MODEL_ID } from '../lib/faceModels';
 
 interface AttendanceProps {
   onBack: () => void;
 }
-
-const MODEL_URL = '/models';
 
 // ── Haversine formula — returns distance in meters between two coordinates ──
 function getDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -23,14 +22,8 @@ function getDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: numbe
 }
 
 export default function Attendance({ onBack }: AttendanceProps) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const faceapiRef = useRef<any>(null);
-
-  const [isModelsLoaded, setIsModelsLoaded] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [faceDetected, setFaceDetected] = useState(false);
   const [sid, setSid] = useState('');
   const [student, setStudent] = useState<any>(null);
   const [step, setStep] = useState(1);
@@ -38,63 +31,6 @@ export default function Attendance({ onBack }: AttendanceProps) {
   // ── Geofence state ────────────────────────────────────────────────────────
   const [geoStatus, setGeoStatus] = useState<'idle' | 'checking' | 'allowed' | 'denied'>('idle');
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
-
-  // ── Load face-api models ─────────────────────────────────────────────────
-  useEffect(() => {
-    const loadModels = async () => {
-      try {
-        faceapiRef.current = faceapi;
-        await faceapi.tf.ready();
-        await Promise.all([
-          faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
-          faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
-          faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
-        ]);
-        setIsModelsLoaded(true);
-      } catch (err) {
-        console.error('Model load error:', err);
-        setError('Failed to load face detection models. Please refresh the page.');
-      }
-    };
-    loadModels();
-    return () => { stopVideo(); };
-  }, []);
-
-  // ── Start/stop camera ────────────────────────────────────────────────────
-  const startVideo = () => {
-    navigator.mediaDevices.getUserMedia({ video: {} })
-      .then(stream => {
-        if (videoRef.current) videoRef.current.srcObject = stream;
-      })
-      .catch(() => setError('Could not access camera. Please check permissions.'));
-  };
-
-  const stopVideo = () => {
-    if (videoRef.current?.srcObject) {
-      (videoRef.current.srcObject as MediaStream).getTracks().forEach(t => t.stop());
-    }
-  };
-
-  useEffect(() => {
-    if (step === 2) startVideo();
-  }, [step]);
-
-  // ── Face detection loop ──────────────────────────────────────────────────
-  useEffect(() => {
-    let intervalId: any;
-    if (step === 2 && isModelsLoaded && faceapiRef.current) {
-      intervalId = setInterval(async () => {
-        if (videoRef.current && videoRef.current.readyState === 4) {
-          const detections = await faceapiRef.current
-            .detectSingleFace(videoRef.current)
-            .withFaceLandmarks()
-            .withFaceDescriptor();
-          setFaceDetected(!!detections);
-        }
-      }, 500);
-    }
-    return () => clearInterval(intervalId);
-  }, [step, isModelsLoaded]);
 
   // ── STEP 1: Verify SID + run geofence check ──────────────────────────────
   const handleVerifyId = async (e: React.FormEvent) => {
@@ -108,7 +44,7 @@ export default function Attendance({ onBack }: AttendanceProps) {
       // 1. Fetch student
       const { data: studentData, error: fetchError } = await supabase
         .from('students')
-        .select('*')
+        .select('id,full_name,trust_branch')
         .eq('trust_id', sid.trim().toUpperCase())
         .single();
       if (fetchError) throw new Error('Student not found. Please check your SID.');
@@ -177,104 +113,41 @@ export default function Attendance({ onBack }: AttendanceProps) {
     }
   };
 
-  // ── STEP 2: Face verification + attendance insert ─────────────────────────
-  const verifyFace = async () => {
-    if (!videoRef.current || !student || !isModelsLoaded || !faceapiRef.current) return;
-    setIsVerifying(true);
-    setError(null);
-
-    try {
-      const faceApi = faceapiRef.current;
-
-      // Detect face
-      const detection = await faceApi
-        .detectSingleFace(videoRef.current, new faceApi.SsdMobilenetv1Options({ minConfidence: 0.3 }))
-        .withFaceLandmarks()
-        .withFaceDescriptor();
-
-      if (!detection) {
-        setError('No face detected. Please look directly at the camera.');
-        setIsVerifying(false);
-        return;
-      }
-
-      // Fetch stored face descriptor
-      const { data: storedFace, error: fetchErr } = await supabase
-        .from('attendance_faces')
-        .select('face_descriptor')
-        .eq('student_id', student.id)
-        .single();
-
-      if (fetchErr || !storedFace) {
-        setError('No registered face found. Please register your face first.');
-        setIsVerifying(false);
-        return;
-      }
-
-      // Compare faces
-      const storedDescriptor = new Float32Array(storedFace.face_descriptor);
-      const distance = faceApi.euclideanDistance(detection.descriptor, storedDescriptor);
-
-      if (distance > 0.6) {
-        setError(`Face did not match. Please try again. (distance: ${distance.toFixed(2)})`);
-        setIsVerifying(false);
-        return;
-      }
-
-      // Check if already marked today
-      const today = new Date().toISOString().split('T')[0];
-      const { data: existing } = await supabase
-        .from('attendance')
-        .select('id')
-        .eq('student_id', student.id)
-        .gte('created_at', today)
-        .maybeSingle();
-
-      if (existing) {
-        setError('Attendance already marked for today.');
-        setIsVerifying(false);
-        return;
-      }
-
-      // Insert attendance record
-      const { error: insertError } = await supabase
-        .from('attendance')
-        .insert([{ student_id: student.id, status: 'present', method: 'face_recognition' }]);
-
-      if (insertError) throw insertError;
-
-      // The Postgres trigger will auto-update trust_attendance_percentage on the
-      // students table. We also do it here immediately so the UI reflects it instantly
-      // if the student opens FeeApplication in the same session.
-      const { data: allLogs } = await supabase
-        .from('attendance')
-        .select('status')
-        .eq('student_id', student.id);
-
-      if (allLogs && allLogs.length > 0) {
-        // Fixed denominator of 365 — matches the Student Attendance page formula exactly
-        const presentDays = allLogs.reduce((acc: number, log: any) => {
-          if (log.status === 'present') return acc + 1;
-          if (log.status === 'H' || log.status === 'HP') return acc + 0.5;
-          return acc;
-        }, 0);
-        const pct = parseFloat(((presentDays / 365) * 100).toFixed(2));
-        await supabase
-          .from('students')
-          .update({ trust_attendance_percentage: pct })
-          .eq('id', student.id);
-      }
-
-      setIsSuccess(true);
-      stopVideo();
-      setTimeout(onBack, 3000);
-
-    } catch (err: any) {
-      setError('Verification failed: ' + err.message);
-    } finally {
-      setIsVerifying(false);
+  // Existing attendance persistence. Only the camera and comparison have changed.
+  async function verifyFace({ samples }: CapturedFace, signal: AbortSignal) {
+    if (!student?.id) throw new Error('Please verify your SID first.');
+    signal.throwIfAborted();
+    const { data: storedFace, error: fetchErr } = await supabase
+      .from('attendance_faces').select('face_descriptor').eq('student_id', student.id).single();
+    if (fetchErr || !storedFace) {
+      throw new Error('Your registered face could not be accessed. Please contact branch staff.');
     }
-  };
+    signal.throwIfAborted();
+    // Same model/weights and Euclidean convention as the original application.
+    // Require every clear capture to match; never select only the closest sample.
+    const template = storedFace.face_descriptor;
+    let comparison;
+    try {
+      comparison = compareFaceConsensus(samples, template, FACE_MODEL_ID);
+    } finally {
+      if (Array.isArray(template)) template.fill(0);
+    }
+    if (!comparison.valid || !comparison.matched) {
+      throw new Error('Face did not match consistently. Try again in good lighting, or ask branch staff for help.');
+    }
+    signal.throwIfAborted();
+    const today = new Date().toISOString().split('T')[0];
+    const { data: existing, error: existingError } = await supabase
+      .from('attendance').select('id').eq('student_id', student.id).gte('created_at', today).maybeSingle();
+    if (existingError) throw new Error('Attendance status could not be checked. Contact branch staff.');
+    if (existing) throw new Error('Attendance already marked for today.');
+    signal.throwIfAborted();
+    const { error: insertError } = await supabase.from('attendance')
+      .insert([{ student_id: student.id, status: 'present', method: 'face_recognition' }]);
+    if (insertError) throw new Error('Attendance could not be saved. Contact branch staff.');
+    // The existing database trigger maintains attendance percentages.
+    // Do not perform extra client writes to student records.
+  }
 
   // ─────────────────────────────────────────────────────────────────────────
   return (
@@ -385,58 +258,14 @@ export default function Attendance({ onBack }: AttendanceProps) {
                 </div>
               )}
 
-              <div className="relative w-64 h-64 mx-auto mb-8">
-                <div className={`w-full h-full rounded-full overflow-hidden border-4 transition-colors duration-300 ${faceDetected ? 'border-emerald-500' : 'border-red-500'}`}>
-                  <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover scale-x-[-1]" />
-                </div>
-                {isVerifying && (
-                  <div className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center">
-                    <RefreshCw className="w-10 h-10 text-white animate-spin" />
-                  </div>
-                )}
-                {isSuccess && (
-                  <div className="absolute inset-0 rounded-full bg-emerald-500/90 flex items-center justify-center">
-                    <CheckCircle2 className="w-16 h-16 text-white" />
-                  </div>
-                )}
+              <div className="mt-5">
+                <FaceCapture key={student.id} mode="verify" onCaptured={verifyFace} onComplete={onBack} />
               </div>
-
-              {error && (
-                <div className="flex items-center gap-2 text-red-600 bg-red-50 p-4 rounded-xl mb-6 text-sm">
-                  <AlertCircle className="w-5 h-5 shrink-0" /><p>{error}</p>
-                </div>
-              )}
-
-              {!isSuccess && (
-                <div className="space-y-4">
-                  <button
-                    onClick={verifyFace}
-                    disabled={!isModelsLoaded || isVerifying || !faceDetected}
-                    className="w-full py-4 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-                  >
-                    {isVerifying
-                      ? <span>Verifying...</span>
-                      : <><Camera className="w-5 h-5" /><span>Mark Attendance</span></>}
-                  </button>
-                  <button
-                    onClick={() => { stopVideo(); setStep(1); setError(null); setFaceDetected(false); setGeoStatus('idle'); setGeoMessage(null); }}
-                    className="w-full py-4 bg-slate-100 text-slate-600 font-bold rounded-xl hover:bg-slate-200 transition-all"
-                  >
-                    Back
-                  </button>
-                </div>
-              )}
-
-              {isSuccess && (
-                <div className="space-y-2">
-                  <p className="text-emerald-600 font-bold text-xl">Attendance Marked!</p>
-                  <p className="text-slate-400 text-sm">Redirecting to home...</p>
-                </div>
-              )}
-
-              {!isModelsLoaded && !error && (
-                <p className="mt-4 text-slate-400 text-sm animate-pulse">Loading face detection models...</p>
-              )}
+              <button
+                type="button"
+                onClick={() => { setStep(1); setError(null); setGeoStatus('idle'); setGeoMessage(null); }}
+                className="mt-4 w-full py-3 bg-slate-100 text-slate-600 font-bold rounded-xl hover:bg-slate-200 transition-all"
+              >Back</button>
             </motion.div>
           )}
 

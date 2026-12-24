@@ -1,0 +1,216 @@
+/** Shared guided capture for the existing registration and attendance pages.
+ * No network or database operations. The caller owns returned buffers. */
+import { createFaceLivenessSession, type LivenessProgress } from './faceLiveness.ts';
+import {
+  captureVideoFrame, clearCapturedFrame, scanFaceFrameWithDescriptor,
+  faceDescriptorDistance, isValidFaceDescriptor, selectConsistentProbeDescriptor,
+  DEFAULT_PROBE_CONSISTENCY_THRESHOLD, type FaceDescriptorResult, type FaceScanResult,
+} from './faceModels.ts';
+
+export interface FaceCaptureProgress {
+  stage: 'challenge' | 'sampling';
+  message: string;
+  steps: number;
+  totalSteps: number;
+  samples: number;
+  quality: string;
+  qualityReady: boolean;
+  detectorScore: number | null;
+}
+
+export function wipeObservations(observations: readonly FaceDescriptorResult[]): void {
+  observations.forEach(o => o.descriptor.fill(0));
+}
+
+/** Identity continuity anchors across neutral poses. Reject rather than
+ * selecting a favorable frame. Not proof of physical camera provenance. */
+export class FaceContinuityGuard {
+  private anchor: Float32Array | null = null;
+  private readonly threshold: number;
+  constructor(threshold = DEFAULT_PROBE_CONSISTENCY_THRESHOLD) {
+    if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 1) {
+      throw new Error('Invalid continuity threshold.');
+    }
+    this.threshold = threshold;
+  }
+  accept(descriptor: Float32Array): void {
+    if (!isValidFaceDescriptor(descriptor)) throw new Error('Invalid face sample.');
+    if (this.anchor === null) {
+      this.anchor = new Float32Array(descriptor);
+      return;
+    }
+    if (faceDescriptorDistance(this.anchor, descriptor) > this.threshold) {
+      throw new Error('Face appearance changed during the challenge. Start again with one person.');
+    }
+  }
+  clear(): void {
+    this.anchor?.fill(0);
+    this.anchor = null;
+  }
+}
+
+function waitForFreshFrame(
+  video: HTMLVideoElement, after: number, signal: AbortSignal,
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let videoId: number | null = null;
+    let rafId: number | null = null;
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (videoId !== null) video.cancelVideoFrameCallback?.(videoId);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      signal.removeEventListener('abort', cancelled);
+    };
+    const finish = (error: unknown, mediaTime?: number) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (error) reject(error);
+      else resolve(mediaTime!);
+    };
+    const cancelled = () => finish(signal.reason ?? new DOMException('Stopped', 'AbortError'));
+    const timer = window.setTimeout(() => finish(new Error('No fresh camera frames. Restart the camera.')), 5000);
+    const check = (mediaTime: number) => {
+      if (signal.aborted) return cancelled();
+      if (video.readyState >= 2 && !video.paused && !video.ended &&
+          Number.isFinite(mediaTime) && mediaTime > after) {
+        finish(null, mediaTime);
+      } else {
+        schedule();
+      }
+    };
+    function schedule() {
+      if (settled) return;
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        videoId = video.requestVideoFrameCallback((_now, metadata) => {
+          videoId = null;
+          check(metadata.mediaTime * 1000);
+        });
+      } else {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          check(video.currentTime * 1000);
+        });
+      }
+    }
+    signal.addEventListener('abort', cancelled, { once: true });
+    if (signal.aborted) cancelled();
+    else schedule();
+  });
+}
+
+function progress(state: LivenessProgress, scan: FaceScanResult, samples: number): FaceCaptureProgress {
+  const sampling = state.status === 'complete';
+  return {
+    stage: sampling ? 'sampling' : 'challenge',
+    message: sampling ? 'Look straight ahead and hold still for three clear images.' : state.prompt,
+    steps: state.completedSteps,
+    totalSteps: state.totalSteps,
+    samples,
+    quality: scan.assessment.message,
+    qualityReady: scan.assessment.code === 'ready',
+    detectorScore: scan.assessment.metrics?.detectorConfidence ?? null,
+  };
+}
+
+/** Run a fresh challenge then collect three consistent, independent frames.
+ * The input must already be playing a permissioned camera stream. */
+export async function runFaceCapture(
+  video: HTMLVideoElement,
+  signal: AbortSignal,
+  onProgress: (value: FaceCaptureProgress) => void,
+  includeEnrollmentPhoto = false,
+): Promise<{samples: FaceDescriptorResult[]; enrollmentPhoto: Blob | null}> {
+  signal.throwIfAborted();
+  const session = createFaceLivenessSession();
+  const identity = new FaceContinuityGuard();
+  let state = session.getProgress();
+  let anchored = false;
+  let completedAnchors = 0;
+  let previousMedia = -1;
+  let sampleStart: number | null = null;
+  let transferred = false;
+  const samples: FaceDescriptorResult[] = [];
+  const photos: Blob[] = [];
+  const started = performance.now();
+  const canvas = document.createElement('canvas');
+  try {
+    while (performance.now() - started < 78_000) {
+      signal.throwIfAborted();
+      const mediaTimeMs = await waitForFreshFrame(video, previousMedia, signal);
+      previousMedia = mediaTimeMs;
+      signal.throwIfAborted();
+      const frame = captureVideoFrame(video, { canvas, mediaTimeMs, maxDimension: 640 });
+      let observation: FaceDescriptorResult | null = null;
+      try {
+        const sampling = state.status === 'complete';
+        let boundary = false;
+        const result = await scanFaceFrameWithDescriptor(frame, scan => {
+          signal.throwIfAborted();
+          if (!sampling) {
+            state = session.update(scan);
+            boundary = state.status !== 'calibrating' && state.status !== 'failed' &&
+              (!anchored || state.completedSteps > completedAnchors);
+            return boundary;
+          }
+          // Post-challenge frames cannot carry a prior success through a
+          // new face, an occlusion, or a long pause.
+          if (scan.assessment.code !== 'ready' || scan.faces.length !== 1) {
+            throw new Error('Face tracking was interrupted after the challenge. Please retry.');
+          }
+          if (sampleStart === null || performance.now() - sampleStart > 6000) {
+            throw new Error('Face sampling timed out. Try again in good lighting.');
+          }
+          const previous = samples.at(-1);
+          if (previous && frame.timestampMs - previous.timestampMs > 1800) {
+            throw new Error('Camera processing was too slow for continuous samples. Please retry.');
+          }
+          return !previous || (frame.timestampMs - previous.timestampMs >= 200 &&
+            frame.mediaTimeMs - previous.mediaTimeMs >= 200);
+        });
+        observation = result.observation;
+        signal.throwIfAborted();
+        if (state.status === 'failed') throw new Error(state.prompt);
+        if (observation) {
+          identity.accept(observation.descriptor);
+          if (boundary) {
+            anchored = true;
+            completedAnchors = state.completedSteps;
+            if (state.status === 'complete') sampleStart = performance.now();
+          } else if (sampling) {
+            if (includeEnrollmentPhoto) {
+              // Freeze the photo from the exact frame that generated this sample.
+              const photo = await new Promise<Blob>((resolve, reject) =>
+                frame.canvas.toBlob(value => value ? resolve(value) :
+                  reject(new Error('Could not encode the enrollment photo.')), 'image/jpeg', .85));
+              signal.throwIfAborted();
+              photos.push(photo);
+            }
+            samples.push(observation);
+            observation = null; // now owned by samples
+          }
+        }
+        onProgress(progress(state, result.scan, samples.length));
+        if (samples.length === 3) {
+          // Check all samples; never cherry-pick the lowest matching distance.
+          const selection = selectConsistentProbeDescriptor(samples);
+          selection.descriptor.fill(0);
+          if (!anchored || completedAnchors !== state.totalSteps) {
+            throw new Error('Challenge continuity was not established.');
+          }
+          transferred = true;
+          return { samples, enrollmentPhoto: photos[selection.selectedIndex] ?? null };
+        }
+      } finally {
+        observation?.descriptor.fill(0);
+        clearCapturedFrame(frame);
+      }
+    }
+    throw new Error('Face capture timed out. Start a fresh attempt.');
+  } finally {
+    identity.clear();
+    if (!transferred) wipeObservations(samples);
+    canvas.width = canvas.height = 0;
+  }
+}
