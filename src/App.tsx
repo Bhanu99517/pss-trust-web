@@ -1,9 +1,6 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
- * PSS Trust staged portal cutover. Production remains in maintenance for
- * protected routes; do not activate staging until all server configuration
- * and test accounts are verified independently. Public pages are preserved.
  */
 
 import React, { useState, useEffect, Suspense, lazy } from 'react';
@@ -37,20 +34,16 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
   return lazy(async () => {
     try {
       return await factory();
-    } catch {
-      console.warn('Dynamic import failed; retrying module load.');
+    } catch (error: any) {
+      console.warn('Dynamic import failed, retrying module load...', error);
       try {
         await new Promise((resolve) => setTimeout(resolve, 800));
         return await factory();
       } catch (retryError) {
         const key = 'module_retry_' + window.location.pathname;
-        try {
-          if (!sessionStorage.getItem(key)) {
-            sessionStorage.setItem(key, '1');
-            window.location.reload();
-          }
-        } catch {
-          // Storage may be unavailable. The error boundary still offers retry.
+        if (!sessionStorage.getItem(key)) {
+          sessionStorage.setItem(key, '1');
+          window.location.reload();
         }
         throw retryError;
       }
@@ -71,9 +64,8 @@ class ErrorBoundary extends React.Component<
     return { hasError: true, error };
   }
 
-  componentDidCatch(_error: unknown, _errorInfo: React.ErrorInfo) {
-    // Avoid logging component errors that could include private student data.
-    console.error('Unhandled application error.');
+  componentDidCatch(error: any, errorInfo: any) {
+    console.error('Unhandled app error:', error, errorInfo);
   }
 
   render() {
@@ -92,7 +84,7 @@ class ErrorBoundary extends React.Component<
             </p>
             <button
               onClick={() => {
-                try { sessionStorage.removeItem('module_retry_' + window.location.pathname); } catch { /* optional storage */ }
+                sessionStorage.clear();
                 window.location.reload();
               }}
               className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-all shadow-md cursor-pointer"
@@ -108,13 +100,17 @@ class ErrorBoundary extends React.Component<
 }
 
 const Signup = lazyWithRetry(() => import('./components/Signup'));
+const FaceRegistration = lazyWithRetry(() => import('./components/FaceRegistration'));
 const Attendance = lazyWithRetry(() => import('./components/Attendance'));
 const AdminLogin = lazyWithRetry(() => import('./components/AdminLogin'));
 const AdminOtp = lazyWithRetry(() => import('./components/AdminOtp'));
 const ChairmanDashboard = lazyWithRetry(() => import('./components/ChairmanDashboard'));
 const SuperInchargeDashboard = lazyWithRetry(() => import('./components/SuperInchargeDashboard'));
 const InchargeDashboard = lazyWithRetry(() => import('./components/InchargeDashboard'));
+const FeeApplication = lazyWithRetry(() => import('./components/FeeApplication'));
+const CheckStatus = lazyWithRetry(() => import('./components/CheckStatus'));
 const StudentAttendance = lazyWithRetry(() => import('./components/StudentAttendance'));
+const ChangePassword = lazyWithRetry(() => import('./components/ChangePassword'));
 
 const About = lazyWithRetry(() => import('./pages/About'));
 const Impact = lazyWithRetry(() => import('./pages/Impact'));
@@ -126,6 +122,11 @@ const PrivacyPolicy = lazyWithRetry(() => import('./components/policies/PrivacyP
 const TermsOfService = lazyWithRetry(() => import('./components/policies/TermsOfService'));
 const DataRetention = lazyWithRetry(() => import('./components/policies/DataRetention'));
 const CookiePolicy = lazyWithRetry(() => import('./components/policies/CookiePolicy'));
+
+import { supabase } from './supabaseClient';
+import type { User } from '@supabase/supabase-js';
+
+import { CHAIRMAN_EMAIL } from './config';
 
 const PSS_LOGO = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/a84f56a0-4104-45b1-8c19-e9d129a3f77f.jpg";
 const CHAIRMAN_PHOTO = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/09572fd3-89d2-44ec-a9ad-be7ef63729bf.jpg";
@@ -834,489 +835,316 @@ function Layout() {
   );
 }
 
-/**
- * The portal authenticates exclusively through the cookie-backed server API.
- * A frontend guard is a UI boundary, not a substitute for server authorization.
- * Keep older data-bearing components unmounted until their APIs AND UI have
- * been migrated, exercised on staging, and their legacy endpoints retired.
- * Public pages and the SEO implementation above do not depend on authentication.
- */
-type StaffRole = 'chairman' | 'super_incharge' | 'branch_incharge';
-type PortalRole = StaffRole | 'student';
-type PortalUser = {
-  id: string;
-  principalId: string;
-  email: string;
-  role: PortalRole;
-  studentId: string | null;
-};
-type VerifiedSession = { user: PortalUser; expiresAt: number };
-type PortalState =
-  | { kind: 'checking' }
-  | { kind: 'anonymous' }
-  | { kind: 'verified'; session: VerifiedSession }
-  | { kind: 'unavailable' }
-  | { kind: 'signing-out' }
-  | { kind: 'logout-unconfirmed' };
-
-const STAFF_ROLES: readonly StaffRole[] = ['chairman', 'super_incharge', 'branch_incharge'];
-const ALL_PORTAL_ROLES: readonly PortalRole[] = [...STAFF_ROLES, 'student'];
-const STAFF_HOME: Record<StaffRole, string> = {
-  chairman: '/chairman-dashboard',
-  super_incharge: '/super-incharge-dashboard',
-  branch_incharge: '/incharge-dashboard',
-};
-
-// Staging UI readiness only; never an authorization or database-target check.
-// Set these two public VITE_* values only for a separate staging deployment
-// after its server-side Supabase target and feature flags have been verified.
-// Never set a password, API secret or service-role key in a VITE_* variable.
-function isStagingPortalEnabled(
-  enabled: unknown,
-  configuredOrigin: unknown,
-  actualOrigin: string,
-): boolean {
-  if (enabled !== 'true' || typeof configuredOrigin !== 'string') return false;
-  try {
-    const url = new URL(configuredOrigin);
-    return url.protocol === 'https:' &&
-      url.hostname.endsWith('.vercel.app') &&
-      url.port === '' &&
-      url.origin === configuredOrigin &&
-      url.origin === actualOrigin &&
-      url.hostname !== new URL(SITE_URL).hostname;
-  } catch {
-    return false;
-  }
-}
-
-const SESSION_REFRESH_INTERVAL_MS = 60_000;
-const AUTH_REQUEST_TIMEOUT_MS = 20_000;
-const MAX_SESSION_LIFETIME_MS = 30 * 60 * 1000;
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isStaffRole(value: unknown): value is StaffRole {
-  return value === 'chairman' || value === 'super_incharge' || value === 'branch_incharge';
-}
-
-function isUuid(value: unknown): value is string {
-  return typeof value === 'string' && UUID_PATTERN.test(value);
-}
-
-function parseVerifiedSession(value: unknown): VerifiedSession | null {
-  if (!isRecord(value) || value.success !== true || value.authenticated !== true ||
-      !isRecord(value.user) ||
-      typeof value.expiresAt !== 'number' || !Number.isSafeInteger(value.expiresAt)) return null;
-  const now = Date.now();
-  // Absolute session expiry is checked again by every server-side API.
-  if (value.expiresAt <= now || value.expiresAt > now + MAX_SESSION_LIFETIME_MS + 60_000) return null;
-  const { id, principalId, email, role, studentId } = value.user;
-  if (!isUuid(id) || !isUuid(principalId) || id.toLowerCase() !== principalId.toLowerCase() ||
-      typeof email !== 'string' || !email || email.length > 254 ||
-      (role !== 'student' && !isStaffRole(role)) ||
-      (role === 'student' ? !isUuid(studentId) : studentId !== null)) return null;
-
-  return {
-    user: {
-      id: principalId.toLowerCase(),
-      principalId: principalId.toLowerCase(),
-      email,
-      role,
-      studentId: role === 'student' ? (studentId as string).toLowerCase() : null,
-    },
-    expiresAt: value.expiresAt,
-  };
-}
-
-async function portalAuth(action: 'session' | 'logout', signal: AbortSignal): Promise<unknown> {
-  const response = await fetch('/api/auth', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    credentials: 'same-origin',
-    cache: 'no-store',
-    redirect: 'error',
-    body: JSON.stringify({ action }),
-    signal,
-  });
-  if (!response.ok) throw new Error('Authentication service unavailable');
-  return await response.json() as unknown;
-}
-
-function PageLoading({ label = 'Loading page' }: { label?: string }) {
-  return (
-    <div role="status" aria-live="polite" className="min-h-screen flex items-center justify-center bg-slate-50">
-      <span className="sr-only">{label}</span>
-      <div aria-hidden="true" className="w-10 h-10 border-4 border-slate-200 border-t-teal-700 rounded-full animate-spin" />
-    </div>
-  );
-}
-
-function PortalMessage({
-  title,
-  message,
-  children,
-}: {
-  title: string;
-  message: string;
-  children?: React.ReactNode;
-}) {
-  return (
-    <section className="min-h-[55vh] flex items-center justify-center px-4 py-12 bg-slate-50">
-      <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white shadow-sm p-8 text-center space-y-5">
-        <img src={PSS_LOGO} alt="PSS Trust" className="w-16 h-16 rounded-full mx-auto" referrerPolicy="no-referrer" />
-        <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
-        <p className="text-sm leading-relaxed text-slate-600">{message}</p>
-        {children && <div className="flex flex-wrap justify-center items-center gap-3">{children}</div>}
-        <Link to="/" className="inline-block text-sm font-semibold text-emerald-700 hover:underline">Return to PSS Trust Home</Link>
-      </div>
-    </section>
-  );
-}
-
-const PORTAL_BUTTON = 'inline-flex items-center justify-center px-5 py-3 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
-
-function MigrationPending({ title, onLogout }: { title: string; onLogout?: () => void }) {
-  return (
-    <PortalMessage title={title} message="This service is temporarily unavailable while its secure data-access system is being upgraded. Please contact PSS Trust staff for assistance.">
-      <Link to="/contact-us" className={PORTAL_BUTTON}>Contact PSS Trust</Link>
-      {onLogout && <button type="button" onClick={onLogout} className="px-4 py-3 rounded-xl text-sm font-semibold border border-slate-200">Sign out</button>}
-    </PortalMessage>
-  );
-}
-
-/**
- * Mount only inside portal routes. A fresh mount or refresh checks the
- * server session before any protected component is rendered.
- *
- * No token, role, or student identity is restored from browser storage.
- * All actions still need independently scoped server-side authorization.
- */
-function SessionGate({
-  allowAnonymous = false,
-  roles = ALL_PORTAL_ROLES,
-  loginPath = '/admin-login',
-  children,
-}: {
-  allowAnonymous?: boolean;
-  roles?: readonly PortalRole[];
-  loginPath?: '/admin-login' | '/signup';
-  children: (session: VerifiedSession | null, logout: () => void) => React.ReactNode;
-}) {
-  const navigate = useNavigate();
-  const [state, setState] = useState<PortalState>({ kind: 'checking' });
-  const mounted = React.useRef(false);
-  const request = React.useRef<AbortController | null>(null);
-  const logoutRequested = React.useRef(false);
-
-  const refresh = React.useCallback(async (blocking = false) => {
-    if (!mounted.current || logoutRequested.current || request.current) return;
-    if (blocking) setState({ kind: 'checking' });
-    const controller = new AbortController();
-    request.current = controller;
-    const timeout = window.setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
+function AppContent() {
+  const [registeredStudentId, setRegisteredStudentId] = useState<string | null>(() => {
     try {
-      const result = await portalAuth('session', controller.signal);
-      if (!mounted.current || request.current !== controller || logoutRequested.current) return;
-      if (isRecord(result) && result.success === true && result.authenticated === false) {
-        setState({ kind: 'anonymous' });
+      return sessionStorage.getItem('registeredStudentId');
+    } catch {
+      return null;
+    }
+  });
+  const [user, setUser] = useState<User | null>(null);
+  const [userRole, setUserRole] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const chairmanEmail = CHAIRMAN_EMAIL;
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    try {
+      if (registeredStudentId) {
+        sessionStorage.setItem('registeredStudentId', registeredStudentId);
+      } else {
+        sessionStorage.removeItem('registeredStudentId');
+      }
+    } catch {
+      // Storage can be disabled; keep the current in-memory registration state.
+    }
+  }, [registeredStudentId]);
+
+  const { pathname } = useLocation();
+  const route = normalizeRoute(pathname);
+  const requiresAdminState = route === '/admin-login' ||
+    route === '/chairman-dashboard' ||
+    route === '/super-incharge-dashboard' ||
+    route === '/incharge-dashboard' ||
+    route === '/change-password';
+
+  useEffect(() => {
+    let mounted = true;
+    let revision = 0;
+    let currentIdentity: string | undefined;
+    let receivedAuthEvent = false;
+    let pendingLookup: number | undefined;
+
+    function applySession(nextUser: User | null) {
+      if (!mounted) return;
+      const identity = nextUser ? nextUser.id + ':' + (nextUser.email ?? '') : '';
+      setUser(nextUser);
+
+      if (identity === currentIdentity) return;
+      currentIdentity = identity;
+      const requestRevision = ++revision;
+      if (pendingLookup !== undefined) window.clearTimeout(pendingLookup);
+
+      setUserRole(null);
+      if (!nextUser) {
+        setIsLoading(false);
         return;
       }
-      const session = parseVerifiedSession(result);
-      setState(session ? { kind: 'verified', session } : { kind: 'unavailable' });
-    } catch {
-      if (mounted.current && request.current === controller && !logoutRequested.current) {
-        // On a failed refresh, unmount protected views rather than trust an
-        // old role or misrepresent an outage as a confirmed logout.
-        setState({ kind: 'unavailable' });
-      }
-    } finally {
-      window.clearTimeout(timeout);
-      if (request.current === controller) request.current = null;
-    }
-  }, []);
 
-  useEffect(() => {
-    mounted.current = true;
-    void refresh(true);
-    const refreshVisible = () => {
-      if (document.visibilityState === 'visible') void refresh(false);
-    };
-    const pageshow = (event: PageTransitionEvent) => {
-      if (event.persisted) void refresh(true);
-    };
-    const offline = () => {
-      if (logoutRequested.current) return;
-      request.current?.abort();
-      request.current = null;
-      setState({ kind: 'unavailable' });
-    };
-    const timer = window.setInterval(refreshVisible, SESSION_REFRESH_INTERVAL_MS);
-    window.addEventListener('focus', refreshVisible);
-    window.addEventListener('online', refreshVisible);
-    window.addEventListener('offline', offline);
-    window.addEventListener('pageshow', pageshow);
-    document.addEventListener('visibilitychange', refreshVisible);
+      const email = nextUser.email;
+      if (email && email === chairmanEmail) {
+        setUserRole('chairman');
+        setIsLoading(false);
+        return;
+      }
+      if (!email) {
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
+      // Defer queries until the auth callback has completed. Ignore stale results
+      // if a user signs out or switches accounts during the role lookup.
+      pendingLookup = window.setTimeout(async () => {
+        try {
+          const { data, error } = await supabase
+            .from('incharges')
+            .select('role')
+            .eq('email', email)
+            .single();
+
+          if (error) throw error;
+          if (!mounted || requestRevision !== revision) return;
+
+          if (data?.role === 'branch_incharge' || data?.role === 'super_incharge') {
+            setUserRole(data.role);
+          } else {
+            setUserRole(null);
+          }
+        } catch (error) {
+          if (!mounted || requestRevision !== revision) return;
+          console.error('Error fetching user role:', error);
+          setUserRole(null);
+        } finally {
+          if (mounted && requestRevision === revision) setIsLoading(false);
+        }
+      }, 0);
+    }
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      receivedAuthEvent = true;
+      applySession(session?.user ?? null);
+    });
+
+    void supabase.auth.getSession().then(({ data: { session }, error }) => {
+      if (!mounted || receivedAuthEvent) return;
+      if (error) throw error;
+      applySession(session?.user ?? null);
+    }).catch((error) => {
+      if (!mounted || receivedAuthEvent) return;
+      console.error('Unable to restore the admin session:', error);
+      applySession(null);
+    });
 
     return () => {
-      mounted.current = false;
-      request.current?.abort();
-      request.current = null;
-      window.clearInterval(timer);
-      window.removeEventListener('focus', refreshVisible);
-      window.removeEventListener('online', refreshVisible);
-      window.removeEventListener('offline', offline);
-      window.removeEventListener('pageshow', pageshow);
-      document.removeEventListener('visibilitychange', refreshVisible);
+      mounted = false;
+      revision += 1;
+      if (pendingLookup !== undefined) window.clearTimeout(pendingLookup);
+      subscription.unsubscribe();
     };
-  }, [refresh]);
+  }, [chairmanEmail]);
 
-  const expiresAt = state.kind === 'verified' ? state.session.expiresAt : null;
-  useEffect(() => {
-    if (expiresAt === null) return;
-    const expire = () => {
-      // Don't let an older response restore an expired local view.
-      if (logoutRequested.current) return;
-      request.current?.abort();
-      request.current = null;
-      setState({ kind: 'checking' });
-      void refresh(true);
-    };
-    const remaining = expiresAt - Date.now();
-    if (remaining <= 0) {
-      expire();
-      return;
-    }
-    const timer = window.setTimeout(expire, remaining);
-    return () => window.clearTimeout(timer);
-  }, [expiresAt, refresh]);
-
-  const signOut = React.useCallback(async () => {
-    if (!mounted.current || (logoutRequested.current && request.current)) return;
-    // Immediately remove the protected view and invalidate pending lookups.
-    logoutRequested.current = true;
-    request.current?.abort();
-    request.current = null;
-    setState({ kind: 'signing-out' });
-    const controller = new AbortController();
-    request.current = controller;
-    const timeout = window.setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
-    try {
-      const result = await portalAuth('logout', controller.signal);
-      if (!mounted.current || request.current !== controller) return;
-      if (!isRecord(result) || result.success !== true) throw new Error('Logout unconfirmed');
-      setState({ kind: 'anonymous' });
-      navigate('/', { replace: true });
-    } catch {
-      if (mounted.current && request.current === controller) {
-        setState({ kind: 'logout-unconfirmed' });
-      }
-    } finally {
-      window.clearTimeout(timeout);
-      if (request.current === controller) request.current = null;
-    }
-  }, [navigate]);
-
-  const logout = () => { void signOut(); };
-
-  if (state.kind === 'checking') return <PageLoading label="Checking verified session" />;
-  if (state.kind === 'signing-out') return <PageLoading label="Signing out" />;
-  if (state.kind === 'logout-unconfirmed') {
+  // Search crawlers and anonymous visitors must not wait for admin authentication.
+  // Administrative routes still wait for the existing session and role to resolve.
+  if (isLoading && requiresAdminState) {
     return (
-      <PortalMessage title="Sign-out not confirmed" message="The secured view is closed, but the server has not confirmed session revocation. Retry signing out, especially on a shared device.">
-        <button type="button" className={PORTAL_BUTTON} onClick={logout}>Retry sign-out</button>
-      </PortalMessage>
-    );
-  }
-  if (state.kind === 'unavailable') {
-    return (
-      <PortalMessage title="Authentication unavailable" message="We could not verify your session. Please retry after checking your connection. No protected information is shown.">
-        <button type="button" className={PORTAL_BUTTON} onClick={() => void refresh(true)}>Retry</button>
-        <button type="button" className="px-4 py-3 rounded-xl text-sm font-semibold border border-slate-200" onClick={logout}>Sign out</button>
-      </PortalMessage>
-    );
-  }
-  if (state.kind === 'anonymous') {
-    if (allowAnonymous) return <>{children(null, logout)}</>;
-    return (
-      <PortalMessage title="Sign-in required" message="Please sign in with an independently approved PSS Trust account.">
-        <Link className={PORTAL_BUTTON} to={loginPath}>{loginPath === '/signup' ? 'Student sign-in' : 'Admin Login'}</Link>
-        {loginPath === '/signup' && roles.some(isStaffRole) && (
-          <Link className={PORTAL_BUTTON} to="/admin-login">Staff sign-in</Link>
-        )}
-      </PortalMessage>
-    );
-  }
-
-  const { session } = state;
-  if (session.expiresAt <= Date.now()) return <PageLoading label="Session expired; checking again" />;
-  if (!roles.includes(session.user.role)) {
-    const home = isStaffRole(session.user.role) ? STAFF_HOME[session.user.role] : '/signup';
-    return (
-      <PortalMessage title="Access denied" message="Your verified account does not have the required role for this page.">
-        <Link to={home} className={PORTAL_BUTTON}>Go to your portal</Link>
-        <button type="button" onClick={logout} className="px-4 py-3 rounded-xl text-sm font-semibold border border-slate-200">Sign out</button>
-      </PortalMessage>
-    );
-  }
-
-  // Reset every child when the server changes account/role. No old account's
-  // component state may carry over into another account's dashboard.
-  const identityKey = session.user.principalId + ':' + session.user.role + ':' + (session.user.studentId ?? '');
-  return <React.Fragment key={identityKey}>{children(session, logout)}</React.Fragment>;
-}
-
-// Pathless UI gate. Production has a separate opt-in; staging still requires
-// its exact isolated origin. Server authorization and database checks remain
-// mandatory for every restricted operation. Unset flags fail closed.
-function PortalDeploymentGate() {
-  const isProduction = window.location.origin === SITE_URL;
-  const enabled = isProduction
-    ? import.meta.env.VITE_PSS_PRODUCTION_PORTAL_ENABLED === 'true'
-    : isStagingPortalEnabled(
-        import.meta.env.VITE_PSS_STAGING_PORTAL_ENABLED,
-        import.meta.env.VITE_PSS_STAGING_ORIGIN,
-        window.location.origin,
-      );
-  if (!enabled) return <MigrationPending title="PSS Trust Student Portal" />;
-  return <Outlet />;
-}
-
-function AttendancePage({
-  onLogout,
-  children,
-}: {
-  onLogout: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <div className="flex justify-end bg-white border-b border-slate-200 px-4 py-3">
-        <button type="button" onClick={onLogout} className="text-sm font-semibold text-slate-700 hover:underline">
-          Sign out
-        </button>
+      <div role="status" aria-live="polite" className="min-h-screen flex items-center justify-center bg-white">
+        <span className="sr-only">Checking administrator session</span>
+        <div aria-hidden="true" className="w-12 h-12 border-4 border-slate-200 border-t-slate-900 rounded-full animate-spin" />
       </div>
-      {children}
-    </div>
-  );
-}
-
-function AppContent() {
-  const navigate = useNavigate();
-  const location = useLocation();
-
-  useEffect(() => {
-    // Remove only the old, untrusted enrollment and password state.
-    // The previous browser-written ID is no longer an identity source.
-    try {
-      sessionStorage.removeItem('_tmp_pwd');
-      sessionStorage.removeItem('registeredStudentId');
-    } catch {
-      // Web Storage is optional; new authentication is cookie based.
-    }
-  }, []);
-
-  const gateKey = location.key + ':' + normalizeRoute(location.pathname);
-  const backHome = () => navigate('/');
-  const openPassword = () => navigate('/change-password'); // intentionally paused
+    );
+  }
 
   return (
     <ErrorBoundary>
-      <Suspense fallback={<PageLoading />}>
+      <Suspense fallback={
+        <div role="status" aria-live="polite" className="min-h-screen flex items-center justify-center bg-slate-50">
+          <span className="sr-only">Loading page</span>
+          <div aria-hidden="true" className="w-10 h-10 border-4 border-slate-200 border-t-teal-700 rounded-full animate-spin" />
+        </div>
+      }>
         <Routes>
-          <Route element={<Layout />}>
-            <Route path="/" element={<Home />} />
-            <Route path="/about-us" element={<About />} />
-            <Route path="/our-impact" element={<Impact />} />
-            <Route path="/success-stories" element={<SuccessStories />} />
-            <Route path="/gallery" element={<Gallery />} />
-            <Route path="/contact-us" element={<Contact />} />
-            <Route path="/privacy-policy" element={<PrivacyPolicy />} />
-            <Route path="/terms-of-service" element={<TermsOfService />} />
-            <Route path="/data-retention" element={<DataRetention />} />
-            <Route path="/cookie-policy" element={<CookiePolicy />} />
+        <Route element={<Layout />}>
+          <Route path="/" element={<Home />} />
+        <Route path="/about-us" element={<About />} />
+        <Route path="/our-impact" element={<Impact />} />
+        <Route path="/success-stories" element={<SuccessStories />} />
+        <Route path="/gallery" element={<Gallery />} />
+        <Route path="/contact-us" element={<Contact />} />
+        <Route path="/privacy-policy"   element={<PrivacyPolicy />} />
+        <Route path="/terms-of-service" element={<TermsOfService />} />
+        <Route path="/data-retention"   element={<DataRetention />} />
+        <Route path="/cookie-policy"    element={<CookiePolicy />} />
+        <Route path="/signup" element={
+          <Signup 
+            onBack={() => navigate('/')} 
+            onSuccess={(id) => {
+              setRegisteredStudentId(id);
+              navigate('/face-registration');
+            }} 
+          />
+        } />
+        
+        <Route path="/face-registration" element={
+          registeredStudentId ? (
+            <FaceRegistration 
+              studentId={registeredStudentId}
+              onSuccess={() => {
+                setRegisteredStudentId(null);
+                alert('Registration complete! You can now mark your attendance.');
+                navigate('/');
+              }}
+            />
+          ) : (
+            <div className="p-20 text-center">
+              <p className="mb-4 text-slate-600">Please sign up first to register your face.</p>
+              <Link to="/signup" className="text-emerald-600 font-bold hover:underline">Go to Sign Up</Link>
+            </div>
+          )
+        } />
 
-            {/* Deliberately paused. Do not import or mount legacy direct-data
-                pages. Face enrollment has its own later test/consent review. */}
-            <Route path="/face-registration" element={<MigrationPending title="Face enrollment" />} />
-            <Route path="/fee-application" element={<MigrationPending title="Fee application" />} />
-            <Route path="/check-status" element={<MigrationPending title="Application status" />} />
-            <Route path="/change-password" element={<MigrationPending title="Change password" />} />
+        <Route path="/daily-attendance" element={<Attendance onBack={() => navigate('/')} />} />
+        <Route path="/student-attendance" element={<StudentAttendance onBack={() => navigate('/')} />} />
+        <Route path="/fee-application" element={<FeeApplication onBack={() => navigate('/')} />} />
+        <Route path="/check-status" element={<CheckStatus onBack={() => navigate('/')} />} />
+        
+        <Route path="/admin-login" element={
+          user && userRole ? (
+            <div className="p-20 text-center">
+              <p className="mb-4 text-slate-600">You are already logged in.</p>
+              <button 
+                onClick={() => {
+                  if (userRole === 'chairman') navigate('/chairman-dashboard');
+                  else if (userRole === 'super_incharge') navigate('/super-incharge-dashboard');
+                  else navigate('/incharge-dashboard');
+                }}
+                className="px-6 py-2 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all"
+              >
+                Go to Dashboard
+              </button>
+            </div>
+          ) : user ? (
+            <div className="p-12 text-center">
+              <h1 className="text-xl font-bold mb-3">Unable to verify administrator access</h1>
+              <p className="mb-4 text-slate-600">Please sign out and contact the trust administrator if your role could not be verified.</p>
+              <button
+                type="button"
+                onClick={async () => {
+                  await supabase.auth.signOut();
+                }}
+                className="px-6 py-2 bg-slate-900 text-white font-bold rounded-xl"
+              >
+                Sign Out
+              </button>
+            </div>
+          ) : (
+            <AdminLogin
+              onBack={() => navigate('/')} 
+            />
+          )
+        } />
+        
+        <Route path="/admin-otp" element={<AdminOtp />} />
+        
+        {/* Redirect old routes to new admin login */}
+        <Route path="/chairman-login" element={<Navigate to="/admin-login" replace />} />
+        <Route path="/incharge-login" element={<Navigate to="/admin-login" replace />} />
+        <Route path="/chairman-otp" element={<Navigate to="/admin-login" replace />} />
+        <Route path="/incharge-otp" element={<Navigate to="/admin-login" replace />} />
+        
+        <Route path="/chairman-dashboard" element={
+          user && userRole === 'chairman' ? (
+            <ChairmanDashboard 
+              students={[] /* ChairmanDashboard loads its own student list. */} 
+              onLogout={async () => {
+                await supabase.auth.signOut();
+                navigate('/');
+              }} 
+              onChangePassword={() => navigate('/change-password')}
+            />
+          ) : (
+            <div className="p-20 text-center">
+              <p className="mb-4 text-slate-600">Access denied. Please login as Chairman.</p>
+              <Link to="/admin-login" className="text-slate-900 font-bold hover:underline">Admin Login</Link>
+            </div>
+          )
+        } />
 
-            <Route element={<PortalDeploymentGate />}>
-              <Route path="/signup" element={
-                // Ignore client-supplied IDs. The destination checks a fresh
-                // server session, and reads only this student's own history.
-                <Signup onBack={backHome} onSuccess={() => window.location.replace('/student-attendance')} />
-              } />
+        <Route path="/super-incharge-dashboard" element={
+          user && userRole === 'super_incharge' ? (
+            <SuperInchargeDashboard 
+              onLogout={async () => {
+                await supabase.auth.signOut();
+                navigate('/');
+              }} 
+              onChangePassword={() => navigate('/change-password')}
+            />
+          ) : (
+            <div className="p-20 text-center">
+              <p className="mb-4 text-slate-600">Access denied. Please login as Super Incharge.</p>
+              <Link to="/admin-login" className="text-slate-900 font-bold hover:underline">Admin Login</Link>
+            </div>
+          )
+        } />
 
-              <Route path="/daily-attendance" element={
-                <SessionGate key={gateKey} roles={ALL_PORTAL_ROLES} loginPath="/signup">
-                  {(_session, logout) => (
-                    <AttendancePage onLogout={logout}>
-                      <Attendance onBack={backHome} />
-                    </AttendancePage>
-                  )}
-                </SessionGate>
-              } />
-              <Route path="/student-attendance" element={
-                <SessionGate key={gateKey} roles={ALL_PORTAL_ROLES} loginPath="/signup">
-                  {(_session, logout) => (
-                    <AttendancePage onLogout={logout}>
-                      <StudentAttendance onBack={backHome} />
-                    </AttendancePage>
-                  )}
-                </SessionGate>
-              } />
-
-              <Route path="/admin-login" element={
-                <SessionGate key={gateKey} allowAnonymous roles={STAFF_ROLES}>
-                  {(session, logout) => session && isStaffRole(session.user.role) ? (
-                    <PortalMessage title="You are signed in" message="Continue to the dashboard assigned to your verified account.">
-                      <Link to={STAFF_HOME[session.user.role]} className={PORTAL_BUTTON}>Go to Dashboard</Link>
-                      <button type="button" onClick={logout} className="px-4 py-3 rounded-xl text-sm font-semibold border border-slate-200">Sign out</button>
-                    </PortalMessage>
-                  ) : <AdminLogin onBack={backHome} />}
-                </SessionGate>
-              } />
-
-              {/* Pending OTP is never a verified session; verification is
-                  performed by the API before any dashboard can mount. */}
-              <Route path="/admin-otp" element={<AdminOtp />} />
-              <Route path="/chairman-login" element={<Navigate to="/admin-login" replace />} />
-              <Route path="/incharge-login" element={<Navigate to="/admin-login" replace />} />
-              <Route path="/chairman-otp" element={<Navigate to="/admin-login" replace />} />
-              <Route path="/incharge-otp" element={<Navigate to="/admin-login" replace />} />
-
-              <Route path="/chairman-dashboard" element={
-                <SessionGate key={gateKey} roles={['chairman']}>
-                  {(_session, logout) => (
-                    <ChairmanDashboard students={[]} onLogout={logout} onChangePassword={openPassword} />
-                  )}
-                </SessionGate>
-              } />
-              <Route path="/super-incharge-dashboard" element={
-                <SessionGate key={gateKey} roles={['super_incharge']}>
-                  {(_session, logout) => (
-                    <SuperInchargeDashboard onLogout={logout} onChangePassword={openPassword} />
-                  )}
-                </SessionGate>
-              } />
-              <Route path="/incharge-dashboard" element={
-                <SessionGate key={gateKey} roles={['branch_incharge']}>
-                  {(_session, logout) => (
-                    <InchargeDashboard onLogout={logout} onChangePassword={openPassword} />
-                  )}
-                </SessionGate>
-              } />
-            </Route>
-            <Route path="*" element={<NotFound />} />
-          </Route>
-        </Routes>
-      </Suspense>
+        <Route path="/incharge-dashboard" element={
+          user && userRole === 'branch_incharge' ? (
+            <InchargeDashboard 
+              onLogout={async () => {
+                await supabase.auth.signOut();
+                navigate('/');
+              }} 
+              onChangePassword={() => navigate('/change-password')}
+            />
+          ) : (
+            <div className="p-20 text-center">
+              <p className="mb-4 text-slate-600">Access denied. Please login as Incharge.</p>
+              <Link to="/admin-login" className="text-emerald-600 font-bold hover:underline">Admin Login</Link>
+            </div>
+          )
+        } />
+        
+        <Route path="/change-password" element={
+          user && userRole ? (
+            <ChangePassword 
+              chairmanEmail={user?.email || chairmanEmail}
+              userRole={userRole}
+              onLogout={async () => {
+                await supabase.auth.signOut();
+                navigate('/');
+              }}
+              onBack={() => {
+                if (userRole === 'chairman') {
+                  navigate('/chairman-dashboard');
+                } else if (userRole === 'super_incharge') {
+                  navigate('/super-incharge-dashboard');
+                } else {
+                  navigate('/incharge-dashboard');
+                }
+              }} 
+            />
+          ) : (
+            <div className="p-20 text-center">
+              <p className="mb-4 text-slate-600">Access denied. Please login to access Settings.</p>
+              <Link to="/admin-login" className="text-slate-900 font-bold hover:underline">Admin Login</Link>
+            </div>
+          )
+        } />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
+    </Suspense>
     </ErrorBoundary>
   );
 }
@@ -1340,4 +1168,3 @@ export default function App() {
     </Router>
   );
 }
-
