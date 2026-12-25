@@ -58,7 +58,7 @@ console.log('PASS: mocked staff password -> email OTP -> verified session, no le
 // Regression for the production 503. Anonymous pages must load without
 // keys, but no valid cookie may be accepted when the RPC is unreachable.
 process.env.VERCEL_ENV='production';
-for (const key of ['SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KEY','SUPABASE_SECRET_KEY','SUPABASE_PUBLISHABLE_KEY','VITE_SUPABASE_PUBLISHABLE_KEY']) delete process.env[key];
+for (const key of ['SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KEY','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_KEY','SUPABASE_PUBLISHABLE_KEY','VITE_SUPABASE_PUBLISHABLE_KEY']) delete process.env[key];
 r=await invoke({action:'session'});
 assert.equal(r.status,200);assert.equal(r.output.authenticated,false);assert.equal(r.output.staffConfigured,false);
 r=await invoke({action:'logout'});assert.equal(r.status,200);assert.equal((r.headers['set-cookie'] as string[]).length,2);
@@ -74,3 +74,16 @@ process.env.SUPABASE_PUBLISHABLE_KEY='sb_publishable_mock_key\n';
 r=await invoke({action:'session'});assert.equal(r.output.staffConfigured,true);
 assert.ok(!JSON.stringify(r.output).includes('mock_key'));
 console.log('PASS: anonymous session, logout, failed revocation, server key isolation and key aliases.');
+
+assert.equal(r.output.setup,undefined);
+process.env.PSS_AUTH_OTP_SECRET=Buffer.alloc(32,6).toString('hex');
+r=await invoke({action:'session'});assert.equal(r.output.staffConfigured,true);
+process.env.PSS_AUTH_OTP_SECRET=Buffer.alloc(32,6).toString('base64');
+r=await invoke({action:'session'});assert.equal(r.output.staffConfigured,true);
+process.env.PSS_AUTH_OTP_SECRET='too-short';
+delete process.env.SMTP_PASS;
+delete process.env.SUPABASE_SECRET_KEY;
+r=await invoke({action:'session'});assert.deepEqual(r.output.setup,['DB','OTP','MAIL']);
+assert.ok(!JSON.stringify(r.output).includes('too-short'));
+assert.ok(!JSON.stringify(r.output).includes(process.env.SMTP_USER!));
+console.log('PASS: OTP encodings, setup flags and no secrets in the diagnostic.');

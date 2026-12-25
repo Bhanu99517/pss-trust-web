@@ -45,7 +45,7 @@ r=await request({headers:signed,body:{action:'arbitrary-table',data:{}}});assert
 console.log('PASS: protected mutation routing and forbidden/unknown mutation denial.');
 expectedAction='approve-staff-login';
 r=await request({headers:signed,body:{action:expectedAction,data:{verified:true}}});assert.equal(r.status,200);
-delete process.env.SUPABASE_SERVICE_ROLE_KEY;delete process.env.SUPABASE_SECRET_KEY;
+delete process.env.SUPABASE_SERVICE_ROLE_KEY;delete process.env.SUPABASE_SECRET_KEY;delete process.env.SUPABASE_SERVICE_KEY;
 const previous=called;
 r=await request();assert.equal(r.status,401);
 r=await request({headers:signed});assert.equal(r.status,503);assert.equal(called,previous);

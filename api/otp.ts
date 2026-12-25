@@ -362,13 +362,24 @@ function newToken(): string {
   return randomBytes(32).toString('base64url');
 }
 
-function secretBytes(): Buffer {
+// Accept the same 32 random bytes in the three common encodings. Do not
+// reinterpret cookies or allow a password, short key or generated fallback.
+function otpSecret(): Buffer | null {
   const value = cleanSetting(process.env.PSS_AUTH_OTP_SECRET);
-  if (!value || !validToken(value)) {
-    console.error('PSS auth configuration: missing or invalid PSS_AUTH_OTP_SECRET');
-    throw new AuthRequestError(503,'configuration-error','Sign-in is not configured. Contact PSS Trust staff.');
+  if (validToken(value)) return Buffer.from(value, 'base64url');
+  if (/^[a-fA-F0-9]{64}$/.test(value)) return Buffer.from(value, 'hex');
+  if (/^[a-zA-Z0-9+/]{43}=$/.test(value)) {
+    const key = Buffer.from(value, 'base64');
+    if (key.toString('base64') === value) return key;
+    key.fill(0);
   }
-  return Buffer.from(value, 'base64url');
+  return null;
+}
+
+function secretBytes(): Buffer {
+  const bytes = otpSecret();
+  if (!bytes) throw configError('PSS_AUTH_OTP_SECRET');
+  return bytes;
 }
 
 function keyedHash(domain: string, value: string): string {
@@ -416,20 +427,26 @@ function clearCookie(name: string): string {
   return `${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; HttpOnly; SameSite=Strict`;
 }
 
-function smtp(): Transporter {
-  if (mailer) return mailer;
+function mailSettings() {
   const user = normalizeEmail(cleanSetting(process.env.SMTP_USER));
   const host = cleanSetting(process.env.SMTP_HOST) || 'smtp.gmail.com';
   const port = Number(cleanSetting(process.env.SMTP_PORT) || '587');
   const pass = host === 'smtp.gmail.com'
     ? cleanSetting(process.env.SMTP_PASS).replace(/\s+/g, '') : process.env.SMTP_PASS;
 
-  if (!user || !pass || !/^[a-zA-Z0-9.-]+$/.test(host) ||
-      (port !== 465 && port !== 587)) {
+  return user && pass && /^[a-zA-Z0-9.-]+$/.test(host) && (port === 465 || port === 587)
+    ? {user, pass, host, port} : null;
+}
+
+function smtp(): Transporter {
+  if (mailer) return mailer;
+  const settings = mailSettings();
+  if (!settings) {
     console.error('PSS auth configuration: invalid SMTP settings');
     throw new AuthRequestError(503,'mail-configuration','Email sign-in is not configured. Contact PSS Trust staff.');
   }
 
+  const { user, pass, host, port } = settings;
   mailer = nodemailer.createTransport({
     host,
     port,
@@ -699,12 +716,21 @@ async function verifyLogin(
 
 // Presence and format only. No database rows, keys or addresses are returned.
 function anonymous(res: VercelResponse): void {
-  const host = cleanSetting(process.env.SMTP_HOST) || 'smtp.gmail.com';
-  const configured = Boolean(serviceKey() && validToken(cleanSetting(process.env.PSS_AUTH_OTP_SECRET)) &&
-    normalizeEmail(cleanSetting(process.env.SMTP_USER)) && cleanSetting(process.env.SMTP_PASS) &&
-    /^[a-zA-Z0-9.-]+$/.test(host) && [465,587].includes(Number(cleanSetting(process.env.SMTP_PORT) || '587')));
+  // Fixed support codes only. Never send any environment values, account
+  // information, raw errors, key fragments, or per-user state to a visitor.
+  const setup: string[] = [];
+  if (!serviceKey()) setup.push('DB');
+  const key = otpSecret();
+  if (!key) setup.push('OTP');
+  key?.fill(0);
+  if (!mailSettings()) setup.push('MAIL');
+  const studentConfigured = setup.length === 0;
+  if (!publicKey()) setup.push('AUTH');
   res.setHeader('Set-Cookie', clearCookie(SESSION_COOKIE));
-  res.status(200).json({success:true, authenticated:false, staffConfigured:configured && Boolean(publicKey()), studentConfigured:configured});
+  res.status(200).json({
+    success:true, authenticated:false, staffConfigured:setup.length === 0, studentConfigured,
+    ...(setup.length ? { setup } : {}),
+  });
 }
 
 async function getSession(req: VercelRequest, res: VercelResponse): Promise<void> {

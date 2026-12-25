@@ -22,7 +22,7 @@ function matches(key: string, role: 'service_role' | 'anon'): boolean {
 }
 
 export function serviceKey(): string | undefined {
-  return [process.env.SUPABASE_SERVICE_ROLE_KEY, process.env.SUPABASE_SECRET_KEY]
+  return [process.env.SUPABASE_SERVICE_ROLE_KEY, process.env.SUPABASE_SECRET_KEY, process.env.SUPABASE_SERVICE_KEY]
     .map(cleanSetting).find(k => matches(k, 'service_role'));
 }
 
