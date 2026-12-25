@@ -1,6 +1,7 @@
 /** Shared guided capture for the existing registration and attendance pages.
  * No network or database operations. The caller owns returned buffers. */
 import { createFaceLivenessSession, type LivenessProgress } from './faceLiveness.ts';
+import { PAD_OBSERVE, makePadInput, observePresentation, type PadObservation } from './facePad.ts';
 import {
   captureVideoFrame, clearCapturedFrame, scanFaceFrameWithDescriptor,
   faceDescriptorDistance, isValidFaceDescriptor, selectConsistentProbeDescriptor,
@@ -8,7 +9,7 @@ import {
 } from './faceModels.ts';
 
 export interface FaceCaptureProgress {
-  stage: 'challenge' | 'sampling';
+  stage: 'challenge' | 'sampling' | 'presentation';
   message: string;
   steps: number;
   totalSteps: number;
@@ -121,7 +122,7 @@ export async function runFaceCapture(
   signal: AbortSignal,
   onProgress: (value: FaceCaptureProgress) => void,
   includeEnrollmentPhoto = false,
-): Promise<{samples: FaceDescriptorResult[]; enrollmentPhoto: Blob | null}> {
+): Promise<{samples: FaceDescriptorResult[]; enrollmentPhoto: Blob | null; pad?: PadObservation}> {
   signal.throwIfAborted();
   const session = createFaceLivenessSession();
   const identity = new FaceContinuityGuard();
@@ -133,6 +134,8 @@ export async function runFaceCapture(
   let transferred = false;
   const samples: FaceDescriptorResult[] = [];
   const photos: Blob[] = [];
+  const padFrames: Float32Array[] = [];
+  let padCropFailed = false;
   const started = performance.now();
   const canvas = document.createElement('canvas');
   try {
@@ -174,6 +177,18 @@ export async function runFaceCapture(
         if (state.status === 'failed') throw new Error(state.prompt);
         if (observation) {
           identity.accept(observation.descriptor);
+          // Capture the initial continuity anchor and the first accepted
+          // post-challenge sample, never a frame picked by a neural score.
+          if (PAD_OBSERVE && !padCropFailed &&
+              ((boundary && !anchored) || (sampling && samples.length === 0))) {
+            try {
+              padFrames.push(makePadInput(frame.canvas, result.scan.faces[0].detection.box));
+            } catch {
+              padCropFailed = true;
+              padFrames.forEach(p => p.fill(0));
+              padFrames.length = 0;
+            }
+          }
           if (boundary) {
             anchored = true;
             completedAnchors = state.completedSteps;
@@ -199,8 +214,18 @@ export async function runFaceCapture(
           if (!anchored || completedAnchors !== state.totalSteps) {
             throw new Error('Challenge continuity was not established.');
           }
+          let pad: PadObservation | undefined;
+          if (PAD_OBSERVE) {
+            onProgress({
+              ...progress(state, result.scan, samples.length),
+              stage: 'presentation',
+              message: 'Measuring optional neural presentation output…',
+            });
+            pad = padCropFailed ? {status:'unavailable'} : await observePresentation(padFrames, signal);
+          }
+          signal.throwIfAborted();
           transferred = true;
-          return { samples, enrollmentPhoto: photos[selection.selectedIndex] ?? null };
+          return { samples, enrollmentPhoto: photos[selection.selectedIndex] ?? null, pad };
         }
       } finally {
         observation?.descriptor.fill(0);
@@ -210,6 +235,7 @@ export async function runFaceCapture(
     throw new Error('Face capture timed out. Start a fresh attempt.');
   } finally {
     identity.clear();
+    padFrames.forEach(p => p.fill(0));
     if (!transferred) wipeObservations(samples);
     canvas.width = canvas.height = 0;
   }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { loadFaceModels, type FaceDescriptorResult } from '../lib/faceModels';
 import { runFaceCapture, wipeObservations, type FaceCaptureProgress } from '../lib/faceCapture';
+import { PAD_OBSERVE, type PadObservation } from '../lib/facePad';
 
 export interface CapturedFace {
   samples: FaceDescriptorResult[];
@@ -41,6 +42,7 @@ export default function FaceCapture({ mode, onCaptured, onComplete }: Props) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState<FaceCaptureProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pad, setPad] = useState<PadObservation | null>(null);
 
   function endCamera() {
     stopStream(streamRef.current);
@@ -73,9 +75,10 @@ export default function FaceCapture({ mode, onCaptured, onComplete }: Props) {
     attemptRef.current = controller;
     const signal = controller.signal;
     const current = () => alive.current && attemptRef.current === controller && !signal.aborted;
-    let result: CapturedFace | null = null;
+    let result: (CapturedFace & { pad?: PadObservation }) | null = null;
     setError(null);
     setProgress(null);
+    setPad(null);
     setPhase('loading');
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access requires a supported HTTPS browser.');
@@ -99,10 +102,11 @@ export default function FaceCapture({ mode, onCaptured, onComplete }: Props) {
         if (current()) setProgress(value);
       }, mode === 'enroll');
       signal.throwIfAborted();
+      if (current()) setPad(result.pad ?? null);
       endCamera();
       committing.current = true;
       setPhase('saving');
-      await onCaptured(result, signal);
+      await onCaptured({ samples: result.samples, enrollmentPhoto: result.enrollmentPhoto }, signal);
       signal.throwIfAborted();
       if (!current()) return;
       setPhase('done');
@@ -165,6 +169,11 @@ export default function FaceCapture({ mode, onCaptured, onComplete }: Props) {
           </>
         )}
       </div>
+      {PAD_OBSERVE && pad && <p className="text-xs text-slate-500" role="status">
+        Optional neural observation: {pad.status === 'scored'
+          ? pad.values.map(v => v.toFixed(3)).join(' / ')
+          : 'unavailable'}. Uncalibrated model output; not used for the attendance decision.
+      </p>}
       {error && <div role="alert" className="flex gap-2 rounded-xl bg-red-50 p-3 text-left text-sm text-red-700">
         <AlertCircle className="h-5 w-5 shrink-0" /><span>{error}</span>
       </div>}
