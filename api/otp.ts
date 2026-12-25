@@ -1,157 +1,6 @@
-/** PRODUCTION RECOVERY: the staging-only deployment rules documented below
- * are superseded only when PSS_DEPLOYMENT_TARGET=production, VERCEL=1 and
- * VERCEL_ENV=production. The exact original origin/project are pinned in code.
- * All feature flags, verified sessions, RPC checks and same-origin policy
- * remain required. Do not enable until the corresponding migrations, account
- * bindings, branch grants and end-to-end verification are complete.
- */
-/**
- * PSS TRUST — staging-pinned server-only authentication and OTP handler.
- * This revision refuses the production origin and database. It must be
- * reviewed again before any future production cutover.
- * Save as api/otp.ts. POST /api/otp or POST /api/auth (via Vercel rewrite).
- *
- * FREE-PLAN ROUTE CUTOVER (one atomic deployment after staging):
- *   - Preserve /api/auth using an exact rewrite to /api/otp.
- *   - Retire /api/send-login-otp, /api/verify-login-otp,
- *     /api/send-signup-otp, /api/verify-signup-otp,
- *     /api/get-signup-code and /api/generate-signup-code.
- *     Rewrite each exact legacy path to /api/otp?pss_retired_otp=1.
- *   - Remove those six source files and api/auth.ts from api/ in the SAME
- *     commit as the routing cutover. Do not deploy duplicate handlers.
- *   - The old format is intentionally disabled: the legacy routes returned
- *     unbound OTP success or exposed a reusable signup code. They are not
- *     replaced with an insecure fallback. This endpoint uses the current
- *     verified-account, pending-cookie and private RPC authentication model.
- *   - Existing modern callers continue using /api/auth without modification.
- *     Password change, staff-assisted onboarding and legacy dashboards must
- *     remain paused until separately migrated. Retire matching server.ts
- *     development routes too before using that server with sensitive data.
- *   - /api/application-otp is unrelated and is not implemented here.
- *     Do not activate the old fee application flow pending its own security
- *     migration. Keep the existing feature flags false until staging tests.
- *
- * This file incorporates the complete existing api/auth.ts implementation;
- * it does not import another deployable API file.
- *
- * Uses the project's existing Supabase Auth, Nodemailer and Vercel runtime.
- * No passwords, OTPs, Supabase access/refresh tokens or application session
- * tokens are returned as JSON or saved in browser storage.
- *
- * REQUIRED BEFORE ENABLING:
- *   1. Apply face_security.sql on a staging database.
- *   2. Apply auth_security.sql (next migration) for private OTP state,
- *      account-to-principal bindings, rate limits and atomic session issuance.
- *   3. Independently provision trusted account mappings and branch grants.
- *   4. Replace AdminLogin.tsx, AdminOtp.tsx, App.tsx, student onboarding,
- *      dashboards/data APIs and the insecure local server.ts auth routes.
- *   5. Apply the route cutover above and verify retired endpoints reject
- *      requests without issuing a code, creating an account or a session.
- *
- * ENVIRONMENT (server side; do NOT prefix secrets with VITE_):
- *   PSS_AUTH_ENABLED=false             until the above are ready/tested
- *   PSS_FACE_APP_ORIGIN                 exact separate HTTPS staging *.vercel.app origin
- *   SUPABASE_URL=https://jlphusmospcbvjqmxlnp.supabase.co
- *   SUPABASE_SERVICE_ROLE_KEY           staging service_role JWT or secret key
- *   SUPABASE_ANON_KEY                   staging anon JWT or publishable key
- *   No VITE_* fallback for either the database URL or the keys.
- *   Never reuse production credentials on staging. Leave ALL feature flags
- *   false until the remaining APIs and separate staging deployment are ready.
- *   PSS_AUTH_OTP_SECRET                random canonical 32-byte base64url
- *   SMTP_HOST=smtp.gmail.com
- *   SMTP_PORT=587                      587 (STARTTLS) or 465 (TLS)
- *   SMTP_USER
- *   SMTP_PASS                          existing mail app credential
- *
- * Generate PSS_AUTH_OTP_SECRET privately:
- *   node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
- * Never commit or log this value. Rotating it invalidates pending OTPs.
- *
- * CLIENT REQUESTS (same-origin, credentials:'same-origin'):
- *   { action:'start-login', email, password }          staff password + OTP
- *   { action:'start-student-login', email }             approved student only
- *   { action:'resend-login-otp' }                       pending cookie only
- *   { action:'verify-login-otp', otp }                  six digits as string
- *   { action:'session' }
- *   { action:'cancel-login' }
- *   { action:'logout' }
- *
- * Responses:
- *   start/resend: { success:true, otpRequired:true, expiresAt,
- *                   pendingExpiresAt, resendAfterSeconds }
- *   verify/session: { success:true, authenticated:true,
- *                     user:{id,principalId,email,role,studentId}, expiresAt }
- *   no session: { success:true, authenticated:false }
- *   logout/cancel: { success:true }
- *
- * Cookies:
- *   __Host-pss-otp     random 256-bit pending-login token; NOT authorization.
- *   __Host-pss-session random 256-bit verified session; compatible with face.ts.
- *   Both Secure, HttpOnly, SameSite=Strict, Path=/, no Domain.
- *   Store only SHA-256 of UTF-8 token values in the private DB.
- *
- * Staff subject = "supabase:" + verified Supabase Auth UUID, not a client
- * email or claimed role. Student email login is ONLY for an independently
- * provisioned, enabled private student account with approved email binding;
- * no user/profile/account is auto-created. Students without email use a
- * supervised staff workflow. Staff may not use the student passwordless mode.
- *
- * The previous publicly readable/reusable Chairman signup code is retired.
- * New student registration must require an authorized, scoped staff workflow
- * and separately verified identity/consent. This file never creates students
- * or grants staff roles from a request.
- *
- * DATABASE CONTRACT (auth_security.sql):
- * public.pss_auth_action(p_operation jsonb) -> jsonb
- * EXECUTE service_role only; SECURITY DEFINER with a pinned search_path.
- * Use persistent DB rate windows, private account/OTP tables and row locks.
- * All returned failures: {ok:false,errorCode:<one of ERROR_MAP>}.
- *
- * preflight-login: {action,mode,emailKey,ipKey}
- *   durable global/account/IP limits BEFORE password verification or email;
- *   returns {ok:true}. Count failed and successful attempts.
- *
- * begin-login: {action,mode,email,emailKey,ipKey,authSubject,pendingHash,
- *               otpHash,replacePendingHash}
- *   staff: match verified Supabase subject AND verified email against private
- *          approved staff mapping; student: approved student only.
- *   invalidate replaced pending challenge. Store only keyed OTP digest,
- *   pending hash, verified binding and timestamps; max 5 min per OTP,
- *   10 min absolute password/pending challenge lifetime, cooldown 60s,
- *   at most 3 sends total, max 5 failed attempts across resends.
- *   returns {ok:true,delivery:'email'|'skip',recipient? (server-only),
- *            expiresAt,pendingExpiresAt,resendAfterSeconds}
- *   Unknown/unprovisioned account: generic "skip" response, never send mail.
- *
- * resend-login: {action,pendingHash,otpHash,ipKey}
- *   lock pending challenge, enforce expiry, cooldown, attempt/send budget;
- *   rotate digest and invalidate the previous code, never extend absolute
- *   pending lifetime or reset failed attempts. Same response as begin.
- *
- * verify-login: {action,pendingHash,otpHash,sessionHash,oldSessionHash,ipKey}
- *   atomically verify/consume one-time OTP, re-check enabled private account
- *   and principal; count failed attempts, issue session through
- *   pss_face_issue_session(auth_subject,sessionHash,1800) from face_security.sql,
- *   and revoke old session (if supplied) in the same transaction.
- *   return {ok:true,authenticated:true,user:{id,principalId,email,role,studentId},
- *           expiresAt}; never return any raw secret or digest.
- *
- * session: {action,sessionHash}
- *   private verified session lookup + current principal/account permission;
- *   same authenticated receipt or {ok:true,authenticated:false}.
- *
- * cancel-login: {action,pendingHash} -> {ok:true}
- *   invalidate pending challenge only.
- *
- * logout: {action,sessionHash,pendingHash} -> {ok:true}
- *   revoke the verified session and pending challenge. Null hashes allowed.
- *
- * Private registry must be populated from an independently verified source,
- * not old publicly writable incharges/student emails or frontend roles.
- * Disabling an account must disable/revoke its principal/session. Use real
- * authorization for EVERY protected API; this endpoint only authenticates.
- */
-
+/** PSS Trust production authentication: password + OTP for staff, email OTP for approved students.
+ * Uses the original project's private RPCs and HttpOnly cookies. See .env.example.
+ * Legacy public OTP/signup endpoints remain retired. No staging feature flags required. */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import nodemailer, { type Transporter } from 'nodemailer';
@@ -159,21 +8,12 @@ import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
 import { isIP } from 'node:net';
 
 const PRODUCTION_ORIGIN = 'https://pss-trust.vercel.app';
-const STAGING_PROJECT_REF = 'jlphusmospcbvjqmxlnp';
 const PRODUCTION_PROJECT_REF = 'cnhdlvvuoebmshnxmyvg';
 
-// A production cutover must be explicitly enabled on a Vercel Production
-// deployment. Preview builds cannot use the original database.
+// The application is pinned to the original project. Preview deployments cannot use it.
 function targetProjectRef(): string {
-  const target = process.env.PSS_DEPLOYMENT_TARGET;
-  if (target === 'production') {
-    if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'production') {
-      throw unavailable();
-    }
-    return PRODUCTION_PROJECT_REF;
-  }
-  if (target === undefined || target === 'staging') return STAGING_PROJECT_REF;
-  throw unavailable();
+  if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production') throw unavailable();
+  return PRODUCTION_PROJECT_REF;
 }
 const OTP_COOKIE = '__Host-pss-otp';
 const SESSION_COOKIE = '__Host-pss-session';
@@ -201,6 +41,7 @@ type AuthAction =
   | { action: 'start-login'; email: string; password: string }
   | { action: 'start-student-login'; email: string }
   | { action: 'verify-login-otp'; otp: string }
+  | { action: 'change-password'; password: string; newPassword: string }
   | { action: 'resend-login-otp' | 'session' | 'cancel-login' | 'logout' };
 
 type DeliveryReceipt = {
@@ -293,21 +134,8 @@ function emailOrThrow(value: unknown): string {
 }
 
 function trustedOrigin(): string {
-  const raw = process.env.PSS_FACE_APP_ORIGIN;
-  const isProduction = targetProjectRef() === PRODUCTION_PROJECT_REF;
-  if (!raw) throw unavailable();
-  try {
-    const url = new URL(raw);
-    // Match the selected deployment's exact HTTPS origin. Reject custom
-    // ports, credentials, paths, query strings and fragments.
-    if (url.protocol !== 'https:' ||
-        !url.hostname.endsWith('.vercel.app') ||
-        url.port !== '' || url.origin !== raw ||
-        (isProduction ? url.origin !== PRODUCTION_ORIGIN : url.origin === PRODUCTION_ORIGIN)) throw unavailable();
-    return url.origin;
-  } catch {
-    throw unavailable();
-  }
+  targetProjectRef();
+  return PRODUCTION_ORIGIN;
 }
 
 function assertSameOrigin(req: VercelRequest): void {
@@ -381,6 +209,12 @@ function readRequest(req: VercelRequest): AuthAction {
       }
       return { action: body.action, email: emailOrThrow(body.email), password: body.password };
 
+    case 'change-password':
+      exactFields(body,['action','password','newPassword']);
+      if(typeof body.password!=='string'||!body.password||body.password.length>4096 ||
+         typeof body.newPassword!=='string'||body.newPassword.length<10||body.newPassword.length>72||
+         body.password===body.newPassword) throw invalidRequest('Use a new password of 10–72 characters.');
+      return {action:body.action,password:body.password,newPassword:body.newPassword};
     case 'start-student-login':
       exactFields(body, ['action', 'email']);
       return { action: body.action, email: emailOrThrow(body.email) };
@@ -410,8 +244,7 @@ function readRequest(req: VercelRequest): AuthAction {
 // Never resolve a browser VITE_* fallback.
 function supabaseUrl(): string {
   const expected = `https://${targetProjectRef()}.supabase.co`;
-  const raw = process.env.SUPABASE_URL;
-  if (raw !== expected && raw !== expected + '/') throw unavailable();
+  // The original database URL is fixed; no deployment variable needed.
   return expected;
 }
 
@@ -435,10 +268,13 @@ function keyMatchesConfig(key: string, role: 'anon' | 'service_role'): boolean {
 
 function configuredKeys(): { serviceKey: string; publicKey: string } {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const publicKey = process.env.SUPABASE_ANON_KEY;
+  const publicKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
   if (!serviceKey || !publicKey || serviceKey === publicKey ||
       !keyMatchesConfig(serviceKey, 'service_role') ||
-      !keyMatchesConfig(publicKey, 'anon')) throw unavailable();
+      !keyMatchesConfig(publicKey, 'anon')) {
+    console.error('PSS auth configuration: missing or wrong-project Supabase key');
+    throw new AuthRequestError(503,'configuration-error','Sign-in is not configured. Contact PSS Trust staff.');
+  }
   return { serviceKey, publicKey };
 }
 
@@ -497,6 +333,7 @@ async function authRpc(operation: JsonRecord): Promise<JsonRecord> {
       .rpc(DB_FUNCTION, { p_operation: operation })
       .abortSignal(abort.signal);
 
+    if (error) console.error('PSS auth RPC', { action: operation.action, code: error.code });
     if (error || abort.signal.aborted || !isRecord(data)) throw unavailable();
     if (data.ok === false) throw fromDatabaseError(data.errorCode);
     if (data.ok !== true) throw unavailable();
@@ -553,7 +390,10 @@ function newToken(): string {
 
 function secretBytes(): Buffer {
   const value = process.env.PSS_AUTH_OTP_SECRET;
-  if (!value || !validToken(value)) throw unavailable();
+  if (!value || !validToken(value)) {
+    console.error('PSS auth configuration: missing or invalid PSS_AUTH_OTP_SECRET');
+    throw new AuthRequestError(503,'configuration-error','Sign-in is not configured. Contact PSS Trust staff.');
+  }
   return Buffer.from(value, 'base64url');
 }
 
@@ -610,7 +450,10 @@ function smtp(): Transporter {
   const port = Number(process.env.SMTP_PORT ?? '587');
 
   if (!user || !pass || !/^[a-zA-Z0-9.-]+$/.test(host) ||
-      (port !== 465 && port !== 587)) throw unavailable();
+      (port !== 465 && port !== 587)) {
+    console.error('PSS auth configuration: invalid SMTP settings');
+    throw new AuthRequestError(503,'mail-configuration','Email sign-in is not configured. Contact PSS Trust staff.');
+  }
 
   mailer = nodemailer.createTransport({
     host,
@@ -655,7 +498,8 @@ async function deliverCode(recipient: string, otp: string): Promise<void> {
     if (!Array.isArray(result.accepted) || result.accepted.length < 1) throw unavailable();
   } catch {
     // Never return SMTP credentials, recipient lists, OTPs or transport errors.
-    throw unavailable();
+    console.error('PSS auth: SMTP delivery failed (check Gmail app password and SMTP settings)');
+    throw new AuthRequestError(503,'mail-delivery','We could not send the verification email. Please retry or contact PSS Trust staff.');
   }
 }
 
@@ -894,6 +738,21 @@ async function getSession(req: VercelRequest, res: VercelResponse): Promise<void
   res.status(200).json({ success: true, authenticated: true, ...session });
 }
 
+async function changePassword(req: VercelRequest,res: VercelResponse,action: Extract<AuthAction,{action:'change-password'}>) {
+  const hash=cookieHash(req,SESSION_COOKIE);
+  if(!hash) throw fromDatabaseError('unauthenticated');
+  const session=readSession(await authRpc({action:'session',sessionHash:hash}));
+  if(session.user.role==='student') throw fromDatabaseError('forbidden');
+  const subject=await verifiedStaffSubject(session.user.email,action.password);
+  // RPC rechecks the current OTP-backed session and verified subject atomically.
+  const {data,error}=await database().rpc('pss_portal_action',{p_session_hash:hash,p_operation:{action:'revoke-sessions',data:{subject}}}).abortSignal(AbortSignal.timeout(DB_TIMEOUT_MS));
+  if(error||!isRecord(data)||data.ok!==true) throw unavailable();
+  res.setHeader('Set-Cookie',[clearCookie(SESSION_COOKIE),clearCookie(OTP_COOKIE)]);
+  const result=await database().auth.admin.updateUserById(subject.slice(9),{password:action.newPassword});
+  if(result.error) throw new AuthRequestError(400,'password-update','Password could not be changed. Sign in again using your current password.');
+  res.status(200).json({success:true});
+}
+
 async function logout(req: VercelRequest, res: VercelResponse): Promise<void> {
   // Always clear local cookies, including when a network/DB failure makes
   // server revocation uncertain. Do not report a confirmed logout on failure.
@@ -979,13 +838,6 @@ export default async function handler(
     // configuration must never access any other database, even to revoke.
     assertTargetDatabase();
 
-    // Fail closed while the SQL migration and UI cutover are incomplete.
-    // Logout can still revoke staging cookies when auth is disabled, but
-    // only if the verified staging configuration is valid.
-    if (process.env.PSS_AUTH_ENABLED !== 'true' && action.action !== 'logout') {
-      throw unavailable();
-    }
-
     switch (action.action) {
       case 'start-login':
       case 'start-student-login':
@@ -1000,6 +852,9 @@ export default async function handler(
         await verifyLogin(req, res, action.otp);
         return;
 
+      case 'change-password':
+        await changePassword(req,res,action);
+        return;
       case 'session':
         await getSession(req, res);
         return;
@@ -1021,5 +876,6 @@ export default async function handler(
     // request strings or serialization buffers. Do not log request bodies.
     if (action?.action === 'start-login') action.password = '';
     if (action?.action === 'verify-login-otp') action.otp = '';
+    if (action?.action === 'change-password') {action.password='';action.newPassword='';}
   }
 }

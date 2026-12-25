@@ -94,7 +94,7 @@ export default function AdminLogin({ onBack }: AdminLoginProps) {
     const controller = new AbortController();
     activeRequest.current = controller;
     // Timeout is for the UI only; the server can still complete a request.
-    const timeout = window.setTimeout(() => controller.abort(), 30000);
+    const timeout = window.setTimeout(() => controller.abort(), 45000);
     let navigating = false;
 
     try {

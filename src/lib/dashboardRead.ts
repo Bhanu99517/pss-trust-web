@@ -23,5 +23,25 @@ export async function readDashboard(role: DashboardRole,signal?: AbortSignal): P
   return d;
 }
 export function pausedAction(): void {
-  alert('This action is paused during data recovery. Records are preserved; only authorized viewing is enabled.');
+  alert('This operation requires separate Trust administrator authorization. Existing records are preserved.');
+}
+
+export async function portalAction(action: string, data: Record<string, unknown> = {}, signal?: AbortSignal): Promise<any> {
+  const response = await fetch('/api/dashboard', {method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+    headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({action,data}),signal});
+  const body=await response.json();
+  if (!response.ok || body?.ok!==true || body?.success!==true) throw new Error(body?.error || 'Request failed. Please retry.');
+  return body;
+}
+
+export async function openApplicationDocument(id:string):Promise<void> {
+  const tab=window.open('about:blank','_blank');
+  if(!tab){alert('Allow pop-ups to open the document.');return;}
+  tab.opener=null;
+  try{
+    const d=await portalAction('application-document',{id});
+    const url=new URL(d.url);
+    if(url.origin!=='https://cnhdlvvuoebmshnxmyvg.supabase.co')throw new Error('Unexpected document location.');
+    tab.location.replace(url.href);
+  }catch(e){tab.close();alert(e instanceof Error?e.message:'Could not load document.');}
 }

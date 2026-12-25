@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import nodemailer from 'nodemailer';
+import handler from '../api/otp';
+const origin='https://pss-trust.vercel.app';
+const dbOrigin='https://cnhdlvvuoebmshnxmyvg.supabase.co';
+const uid='65547fa8-687a-4508-999c-ead033d9e4fd';
+const principal='11111111-1111-4111-8111-111111111111';
+const email='test@example.com';
+const secret=Buffer.alloc(32,6).toString('base64url');
+for(const v of ['PSS_DEPLOYMENT_TARGET','PSS_FACE_APP_ORIGIN','PSS_AUTH_ENABLED','SUPABASE_URL','VITE_SUPABASE_URL','SMTP_HOST','SMTP_PORT','VITE_SUPABASE_ANON_KEY']) delete process.env[v];
+Object.assign(process.env,{VERCEL_ENV:'production',SUPABASE_ANON_KEY:'sb_publishable_mock_key',SUPABASE_SERVICE_ROLE_KEY:'sb_secret_mock_key',SMTP_USER:'sender@example.com',SMTP_PASS:'mock-password',PSS_AUTH_OTP_SECRET:secret});
+let otp='', begin:any, sessionHash='', calls:string[]=[];
+(nodemailer as any).createTransport=()=>({sendMail:async(m:any)=>{
+  assert.equal(m.to.address,email);otp=String(m.text).match(/code is: (\d{6})/)?.[1]||'';
+  assert.match(otp,/^\d{6}$/);return {accepted:[email]};
+}});
+function response(body:unknown,status=200){return new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});}
+const user={id:uid,email,email_confirmed_at:new Date().toISOString(),aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:new Date().toISOString()};
+const safeUser={id:principal,principalId:principal,email,role:'chairman',studentId:null};
+function receipt(){return {ok:true,authenticated:true,user:safeUser,expiresAt:Date.now()+29*60000};}
+globalThis.fetch=async(input:any,init:any)=>{
+ const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url);assert.equal(url.origin,dbOrigin);
+ calls.push(url.pathname);
+ if(url.pathname==='/auth/v1/token') return response({access_token:'mock-access',refresh_token:'mock-refresh',expires_in:3600,token_type:'bearer',user});
+ if(url.pathname==='/auth/v1/logout') return new Response(null,{status:204});
+ assert.equal(url.pathname,'/rest/v1/rpc/pss_auth_action');
+ const op=JSON.parse(init.body).p_operation;
+ switch(op.action){
+  case 'preflight-login':return response({ok:true});
+  case 'begin-login':begin=op;assert.equal(op.authSubject,'supabase:'+uid);return response({ok:true,delivery:'email',recipient:email,pendingExpiresAt:Date.now()+9*60000,expiresAt:Date.now()+4*60000,resendAfterSeconds:60});
+  case 'verify-login':{
+   assert.equal(op.pendingHash,begin.pendingHash);
+   assert.equal(op.otpHash,begin.otpHash);sessionHash=op.sessionHash;return response(receipt());
+  }
+  case 'session':assert.equal(op.sessionHash,sessionHash);return response(receipt());
+  default:throw new Error('Unexpected RPC action '+op.action);
+ }
+};
+async function invoke(body:unknown,cookie?:string,requestOrigin=origin){
+ const headers:Record<string,unknown>={};let status=0,output:any;
+ const res:any={setHeader:(k:string,v:any)=>{headers[k.toLowerCase()]=v;return res;},status:(v:number)=>{status=v;return res;},json:(v:any)=>{output=v;return res;}};
+ await handler({method:'POST',url:'/api/otp',headers:{origin:requestOrigin,host:'pss-trust.vercel.app','content-type':'application/json','sec-fetch-site':'same-origin',...(cookie?{cookie}:{})},body,query:{}} as any,res);
+ return {status,output,headers};
+}
+let r=await invoke({action:'session'});assert.equal(r.status,200);assert.equal(r.output.authenticated,false);
+r=await invoke({action:'start-login',email,password:'mock-password'});
+assert.equal(r.status,200,JSON.stringify(r.output));assert.equal(r.output.otpRequired,true);assert.ok(!JSON.stringify(r.output).includes(otp));
+const pending=String(r.headers['set-cookie']);assert.match(pending,/HttpOnly/);assert.match(pending,/SameSite=Strict/);
+const pendingCookie=pending.split(';')[0];assert.equal(begin.pendingHash,createHash('sha256').update(pendingCookie.split('=')[1]).digest('hex'));
+r=await invoke({action:'verify-login-otp',otp},pendingCookie);assert.equal(r.status,200,JSON.stringify(r.output));assert.equal(r.output.user.role,'chairman');
+const sessionCookie=(r.headers['set-cookie'] as string[])[0].split(';')[0];
+r=await invoke({action:'session'},sessionCookie);assert.equal(r.status,200);assert.equal(r.output.authenticated,true);
+const before=calls.length;r=await invoke({action:'session'},sessionCookie,'https://not-the-site.example');assert.equal(r.status,403);assert.equal(calls.length,before);
+process.env.VERCEL_ENV='preview';r=await invoke({action:'session'},sessionCookie);assert.equal(r.status,503);assert.equal(calls.length,before);
+console.log('PASS: mocked staff password -> email OTP -> verified session, no legacy flags; cross-origin and preview rejected.');

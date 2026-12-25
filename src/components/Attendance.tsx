@@ -353,7 +353,7 @@ export default function Attendance({ onBack }: AttendanceProps) {
           <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
             <h2 className="text-lg font-semibold text-slate-900">Attend in person</h2>
             <p className="text-sm leading-relaxed text-slate-600">Ask an authorized branch staff member to record your attendance. Student self-marking and automatic face attendance are not enabled.</p>
-            <Link to="/student-attendance" className={PRIMARY}>View my attendance</Link>
+            <div className="flex flex-wrap gap-3"><Link to="/student-attendance" className={PRIMARY}>View my attendance</Link><Link to="/fee-application" className={SECONDARY}>Fee application</Link><Link to="/check-status" className={SECONDARY}>Check application status</Link></div>
           </div>
         )}
 

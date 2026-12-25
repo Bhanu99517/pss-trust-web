@@ -2,16 +2,17 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import handler from '../api/dashboard';
 const origin='https://pss-trust.vercel.app';
-Object.assign(process.env,{VERCEL:'1',VERCEL_ENV:'production',PSS_DEPLOYMENT_TARGET:'production',PSS_FACE_APP_ORIGIN:origin,
- PSS_AUTH_ENABLED:'true',PSS_DASHBOARD_READ_ENABLED:'true',SUPABASE_URL:'https://cnhdlvvuoebmshnxmyvg.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'sb_secret_mock_key'});
+for(const name of ['PSS_DEPLOYMENT_TARGET','PSS_FACE_APP_ORIGIN','PSS_AUTH_ENABLED','PSS_DASHBOARD_READ_ENABLED','SUPABASE_URL']) delete process.env[name];
+Object.assign(process.env,{VERCEL_ENV:'production',SUPABASE_SERVICE_ROLE_KEY:'sb_secret_mock_key'});
 const mockToken=Buffer.alloc(32,7).toString('base64url');
-let called=0; let reply: any={ok:false,code:'no-branch-grant'};
+let expectedAction='dashboard';let called=0; let reply: any={ok:false,code:'no-branch-grant'};
 globalThis.fetch=async(input:any,init:any)=>{
  called++;
- assert.match(String(input),/\/rest\/v1\/rpc\/pss_dashboard_recovery$/);
+ assert.match(String(input),expectedAction==='dashboard'?/\/rest\/v1\/rpc\/pss_dashboard_recovery$/:/\/rest\/v1\/rpc\/pss_portal_action$/);
  const p=JSON.parse(init.body);
  assert.equal(p.p_session_hash,createHash('sha256').update(mockToken).digest('hex'));
- assert.equal(p.p_action,'dashboard');
+ assert.equal(p.p_action ?? p.p_operation.action,expectedAction);
+ assert.ok(!String(input).includes('jlphusmospcbvjqmxlnp'));
  return new Response(JSON.stringify(reply),{status:200,headers:{'Content-Type':'application/json'}});
 };
 async function request(overrides:any={}) {
@@ -35,3 +36,10 @@ r=await request({headers:signed});assert.equal(r.status,403);assert.equal(called
 reply={ok:true,role:'chairman',branchNames:['BHEL'],todayDate:'2026-12-25',students:[],applications:[],attendance:[],notices:[],branches:[],incharges:[]};
 r=await request({headers:signed});assert.equal(r.status,200);assert.equal(r.output.success,true);assert.equal(called,2);
 console.log('PASS: origin, method, cookie, body, production pin, denial and success response (mocked database).');
+
+expectedAction='update-student';reply={ok:false,code:'forbidden'};
+r=await request({headers:signed,body:{action:'update-student',data:{id:'invalid'}}});assert.equal(r.status,403);
+reply={ok:true};
+r=await request({headers:signed,body:{action:'update-student',data:{id:'verified-id',full_name:'Example'}}});assert.equal(r.status,200);
+r=await request({headers:signed,body:{action:'arbitrary-table',data:{}}});assert.equal(r.status,400);
+console.log('PASS: protected mutation routing and forbidden/unknown mutation denial.');

@@ -12,7 +12,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 const PSS_LOGO = 'https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/a84f56a0-4104-45b1-8c19-e9d129a3f77f.jpg';
 const OTP_LIFETIME_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
-const REQUEST_TIMEOUT_MS = 30 * 1000;
+const REQUEST_TIMEOUT_MS = 45 * 1000;
 
 type StaffRole = 'chairman' | 'super_incharge' | 'branch_incharge';
 const DASHBOARD: Record<StaffRole, string> = {

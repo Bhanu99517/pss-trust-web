@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
-import { readDashboard, pausedAction } from '../lib/dashboardRead';
+import { readDashboard, pausedAction, portalAction, openApplicationDocument } from '../lib/dashboardRead';
 import { 
   Home,
   LogOut, 
@@ -87,6 +87,7 @@ interface FeeApplication {
   academic_records?: any[];
   contribution: string;
   file_url: string;
+  has_document?: boolean;
   status: string;
   trust_branch?: string;
   trust_attendance?: string;
@@ -217,9 +218,25 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
 
   const fetchApplications = async (branches: string[]) => { setRecoveryReload(v=>v+1); };
 
-  const handleUpdateStatus = async (id: string, status: 'approved' | 'rejected') => { pausedAction(); };
+  const savePortal = async (action: string, data: Record<string, unknown>, after?: () => void) => {
+    if (isUpdating) return;
+    setIsUpdating(String(data.id || action));
+    try {
+      await portalAction(action,data);
+      after?.();
+      setRecoveryReload(v=>v+1);
+    } catch (e) { alert(e instanceof Error ? e.message : 'Unable to save. Please retry.'); }
+    finally { setIsUpdating(null); }
+  };
+  const handleUpdateStatus = async (id: string, status: 'approved' | 'rejected') => {
+    if (status==='rejected' && !confirm('Reject this application?')) return;
+    await savePortal('application-status',{id,status,comment:approvalComment},()=>{setShowApprovalModal(false);setApprovalComment('');setSelectedApp(null);});
+  };
 
-  const handleUpdateStudent = async (e: React.FormEvent) => { e.preventDefault(); pausedAction(); };
+  const handleUpdateStudent = async (e: React.FormEvent) => {
+    e.preventDefault(); if(!editingStudent)return;
+    await savePortal('update-student',{...editingStudent},()=>setEditingStudent(null));
+  };
 
   const filteredStudents = studentsList.filter(s => {
     const searchLower = searchTerm.toLowerCase();
@@ -379,7 +396,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
       'Super Incharge Remarks': app.super_incharge_comment || 'N/A',
       'Chairman Remarks': app.chairman_comment || 'N/A',
       'Application Date': app.date || (app.created_at ? new Date(app.created_at).toLocaleDateString() : 'N/A'),
-      'Document URL': app.file_url || 'N/A',
+      'Supporting document': app.has_document ? 'Attached' : 'N/A',
       'Submission Timestamp': app.created_at ? new Date(app.created_at).toLocaleString() : 'N/A'
     }));
   };
@@ -508,8 +525,8 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
       <main className="max-w-7xl mx-auto p-4 lg:p-8 space-y-8">
         <section aria-live="polite" className="rounded-2xl border border-slate-200 bg-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-bold text-slate-900">Secure data recovery — read only</p>
-            <p className="text-xs text-slate-600">Existing records are preserved. Profile edits, signup codes, approvals, documents and face enrollment remain paused.</p>
+            <p className="text-sm font-bold text-slate-900">Secure portal</p>
+            <p className="text-xs text-slate-600">Access is limited to your verified account and assigned branches.</p>
             {recoveryLoading && <p className="text-sm font-medium text-slate-600">Loading authorized records…</p>}
             {recoveryError && <p role="alert" className="text-sm font-bold text-red-700">{recoveryError}</p>}
           </div>
@@ -857,7 +874,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                             <Eye className="w-5 h-5" />
                           </button>
                           <button 
-                            onClick={() => pausedAction()}
+                            onClick={()=>setEditingStudent(student)}
                             className="p-2 text-slate-400 hover:text-emerald-600 transition-colors"
                             title="Edit Student"
                           >
@@ -933,7 +950,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                               <button 
                                 onClick={() => {
                                   setSelectedApp(app);
-                                  pausedAction();
+                                  setShowApprovalModal(true);
                                 }}
                                 disabled={isUpdating === app.id}
                                 className="p-2 text-slate-400 hover:text-emerald-600 transition-colors disabled:opacity-50"
@@ -1247,7 +1264,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                 )}
 
                 {/* ── Section 5: Attached Document ── */}
-                {selectedApp.file_url && (
+                {selectedApp.has_document && (
                   <div>
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-3 flex items-center gap-2">
                       <span className="w-4 h-px bg-slate-300 inline-block"></span>Attached Document
@@ -1258,14 +1275,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                         <p className="text-xs font-bold text-emerald-900">Request Letter / Supporting Document</p>
                         <p className="text-xs text-emerald-600">Click to open in new tab</p>
                       </div>
-                      <a
-                        href={selectedApp.file_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-all"
-                      >
-                        View File
-                      </a>
+                      <button type="button" onClick={()=>void openApplicationDocument(selectedApp.id)} className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-all">View File</button>
                     </div>
                   </div>
                 )}
@@ -1284,9 +1294,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                     Reject
                   </button>
                   <button 
-                    onClick={() => {
-                      pausedAction();
-                    }}
+                    onClick={()=>{if(selectedApp)setShowApprovalModal(true);}}
                     className="px-8 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg shadow-slate-200"
                   >
                     Approve & Forward
@@ -1789,7 +1797,8 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                             </label>
                             <input 
                               type="email"
-                              required={!is10thClass}
+                              readOnly
+                              title="Verified login email is changed by the Trust administrator"
                               placeholder={is10thClass ? "Optional for 10th Class" : "student@example.com"}
                               className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
                               value={editingStudent.email || ''}
@@ -1803,7 +1812,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                        <label className="text-xs font-bold text-slate-400 uppercase">Trust Branch</label>
                        <select 
                          className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
-                         value={editingStudent.trust_branch || ''}
+                         disabled title="Branch reassignment requires a Trust administrator" value={editingStudent.trust_branch || ''}
                          onChange={(e) => setEditingStudent({...editingStudent, trust_branch: e.target.value})}
                        >
                          <option value="">Select Branch</option>
@@ -1975,7 +1984,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                       <label className="text-xs font-bold text-slate-400 uppercase">Status</label>
                       <select 
                         className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-medium"
-                        value={editingStudent.status || 'Active'}
+                        disabled title="Account status is controlled by the administrator" value={editingStudent.status || 'Active'}
                         onChange={(e) => setEditingStudent({...editingStudent, status: e.target.value})}
                       >
                         <option value="Active">Active</option>

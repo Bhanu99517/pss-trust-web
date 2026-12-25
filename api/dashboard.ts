@@ -1,10 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 const ORIGIN = 'https://pss-trust.vercel.app';
 const PROJECT = 'cnhdlvvuoebmshnxmyvg';
 const URL = `https://${PROJECT}.supabase.co`;
+const MUTATIONS = new Set(['student-profile','submit-application','update-student','suspend-student','application-status','add-notice','update-notice','archive-notice','update-branch','application-document','approve-student-login']);
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 function validKey(key: string): boolean {
@@ -36,29 +37,75 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   if (req.headers.origin !== ORIGIN || req.headers.host !== new globalThis.URL(ORIGIN).host ||
       (req.headers['sec-fetch-site'] !== undefined && req.headers['sec-fetch-site'] !== 'same-origin')) return fail(403,'forbidden-origin','Request not authorized.');
   const key=process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-  if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'production' ||
-      process.env.PSS_DEPLOYMENT_TARGET !== 'production' || process.env.PSS_FACE_APP_ORIGIN !== ORIGIN ||
-      process.env.PSS_AUTH_ENABLED !== 'true' || process.env.PSS_DASHBOARD_READ_ENABLED !== 'true' ||
-      ![URL,URL+'/'].includes(process.env.SUPABASE_URL || '') || !validKey(key))
+  if ((process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production') || !validKey(key))
     return fail(503,'unavailable','Dashboard is not configured or is temporarily unavailable.');
   if (typeof req.headers['content-type']!=='string' || !/^application\/json(?:;|$)/i.test(req.headers['content-type'])) return fail(415,'bad-request','JSON required.');
   let body: unknown;
-  try { if (typeof req.body==='string') { if(req.body.length>256) throw new Error(); body=JSON.parse(req.body); } else body=req.body; }
+  try { if (typeof req.body==='string') { if(req.body.length>2900000) throw new Error(); body=JSON.parse(req.body); } else body=req.body; }
   catch { return fail(400,'bad-request','Invalid request.'); }
-  if (!record(body) || Object.keys(body).length!==1 || typeof body.action!=='string' || !['dashboard','student-applications'].includes(body.action))
+  if (!record(body) || typeof body.action!=='string' || Buffer.byteLength(JSON.stringify(body))>2900000)
+    return fail(400,'bad-request','Invalid request.');
+  const isRead=['dashboard','student-applications'].includes(body.action);
+  if (isRead ? Object.keys(body).length!==1 : !MUTATIONS.has(body.action) || Object.keys(body).length!==2 || !record(body.data))
     return fail(400,'bad-request','Invalid request.');
   const hash=sessionHash(req);
   if (!hash) return fail(401,'not-authenticated','Sign in again to access your account.');
   try {
     const db=createClient(URL,key,{auth:{autoRefreshToken:false,persistSession:false,detectSessionInUrl:false}});
-    const {data,error}=await db.rpc('pss_dashboard_recovery',{p_session_hash:hash,p_action:body.action}).abortSignal(AbortSignal.timeout(12000));
+    let operation = body;
+    let uploadedPath: string | null=null;
+    if(body.action==='submit-application'){
+      const input=body.data as Record<string,unknown>;
+      if(!record(input.document)) return fail(400,'bad-request','Attach a PDF, JPEG or PNG document (maximum 2 MB).');
+      const {base64,type}=input.document;
+      if(typeof base64!=='string'||base64.length>2800000||typeof type!=='string'||!['application/pdf','image/jpeg','image/png'].includes(type)||!/^[A-Za-z0-9+/]+={0,2}$/.test(base64))
+        return fail(400,'bad-request','Invalid supporting document.');
+      const bytes=Buffer.from(base64,'base64');
+      const valid=type==='application/pdf'?bytes.subarray(0,5).toString()==='%PDF-':type==='image/png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
+      if(!valid||bytes.length>2*1024*1024) return fail(400,'bad-request','Invalid or oversized supporting document.');
+      const {data:profile,error:profileError}=await db.rpc('pss_portal_action',{p_session_hash:hash,p_operation:{action:'student-profile',data:{}}}).abortSignal(AbortSignal.timeout(12000));
+      if(profileError||!record(profile)||profile.ok!==true||!record(profile.student)||typeof profile.student.id!=='string')return fail(403,'forbidden','Sign in as a verified student to upload documents.');
+      const ext=type==='application/pdf'?'pdf':type==='image/png'?'png':'jpg';
+      uploadedPath='applications/'+randomUUID()+'.'+ext;
+      const upload=await db.storage.from('documents').upload(uploadedPath,bytes,{contentType:type,upsert:false});
+      if(upload.error){console.error('PSS supporting document upload failed');return fail(503,'unavailable','Document upload failed. Please try again.');}
+      const {document,document_path,...fields}=input;
+      operation={action:body.action,data:{...fields,document_path:'documents/'+uploadedPath}};
+    } else if(Buffer.byteLength(JSON.stringify(body))>60000) return fail(400,'bad-request','Invalid request size.');
+    const query=isRead ? db.rpc('pss_dashboard_recovery',{p_session_hash:hash,p_action:body.action})
+      : db.rpc('pss_portal_action',{p_session_hash:hash,p_operation:operation});
+    const {data,error}=await query.abortSignal(AbortSignal.timeout(12000));
+    if (error) console.error('PSS dashboard RPC', {action:body.action, code:error.code});
     if (error || !record(data)) return fail(503,'unavailable','Database access is temporarily unavailable.');
     if (data.ok!==true) {
+      if(uploadedPath) await db.storage.from('documents').remove([uploadedPath]);
       if(data.code==='not-authenticated') return fail(401,'not-authenticated','Sign in again to access your account.');
       if(data.code==='no-branch-grant') return fail(403,'no-branch-grant','Dashboard read access has not been approved for your assigned branches.');
       if(data.code==='forbidden') return fail(403,'forbidden','Your account is not authorized for this information.');
+      if(data.code==='rate-limited') return fail(429,'rate-limited','Too many requests. Please wait before retrying.');
+      if(data.code==='bad-request') return fail(400,'bad-request','Check the supplied fields and try again.');
+      if(data.code==='protected-field') return fail(409,'protected-field','Login email, branch, and account status are protected. Ask the Trust administrator to change them.');
+      if(data.code==='conflict') return fail(409,'conflict','This record was already changed. Refresh and try again.');
       if(data.code==='too-many-records') return fail(503,'too-many-records','Too many records for the recovery view. Ask staff to enable pagination.');
       return fail(503,'unavailable','Database access is temporarily unavailable.');
+    }
+    if (body.action==='application-document') {
+      if(typeof data.document!=='string') return fail(404,'bad-request','No supporting document is attached.');
+      let path:string;
+      try {
+        if(data.document.startsWith('documents/')) path=data.document.slice('documents/'.length);
+        else {
+          const u=new globalThis.URL(data.document);
+          const prefix='/storage/v1/object/public/documents/';
+          if(u.origin!==URL||!u.pathname.startsWith(prefix)||u.search||u.hash) throw new Error();
+          path=decodeURIComponent(u.pathname.slice(prefix.length));
+          if(typeof data.trustId!=='string'||!path.startsWith('applications/'+data.trustId+'_'))throw new Error();
+        }
+        if(!/^applications\/[A-Za-z0-9_. -]+$/.test(path)||path.includes('..'))throw new Error();
+      }catch{return fail(404,'bad-request','This older document needs to be reconciled by Trust staff.');}
+      const signed=await db.storage.from('documents').createSignedUrl(path,60,{download:true});
+      if(signed.error||!signed.data?.signedUrl)return fail(503,'unavailable','Document is temporarily unavailable.');
+      res.status(200).json({success:true,ok:true,url:signed.data.signedUrl});return;
     }
     if (Buffer.byteLength(JSON.stringify(data)) > 3_000_000) return fail(503,'too-many-records','Too many records for the recovery view. Ask staff to enable pagination.');
     res.status(200).json({success:true,...data});

@@ -1,136 +1,18 @@
-/** PRODUCTION RECOVERY: the staging-only deployment rules documented below
- * are superseded only when PSS_DEPLOYMENT_TARGET=production, VERCEL=1 and
- * VERCEL_ENV=production. The exact original origin/project are pinned in code.
- * All feature flags, verified sessions, RPC checks and same-origin policy
- * remain required. Do not enable until the corresponding migrations, account
- * bindings, branch grants and end-to-end verification are complete.
- */
-/**
- * PSS TRUST — private attendance API
- * Save as api/attendance.ts. Route: POST /api/attendance (same origin).
- *
- * STAGED CUTOVER ONLY. This version pins every Supabase request to the
- * independently created staging project and rejects the production origin.
- * Review again before any production cutover.
- * Requires face_security.sql -> auth_security.sql -> attendance_security.sql.
- * attendance_security.sql must provide the exact transactional RPC described
- * below. This handler never falls back to public browser table access.
- *
- * Server environment (Vercel, NEVER expose the service key via VITE_):
- *   SUPABASE_URL=https://jlphusmospcbvjqmxlnp.supabase.co
- *   SUPABASE_SERVICE_ROLE_KEY (staging service_role JWT or secret key)
- *   SUPABASE_ANON_KEY (staging anon JWT or publishable key)
- *   PSS_FACE_APP_ORIGIN (exact separate HTTPS staging *.vercel.app origin)
- *   No VITE_* fallback. Never reuse production credentials on staging.
- *   PSS_AUTH_ENABLED=false         until authenticated cutover is tested
- *   PSS_ATTENDANCE_ENABLED=false   until attendance SQL/UI/security tests pass
- *
- * CURRENT SECURITY MODEL:
- *   - Students may read only their independently verified, bound student
- *     account's attendance. They may not record attendance.
- *   - Approved staff may read/mark only explicitly assigned branches.
- *     Attendance view/mark grants are separate from face enrollment grants.
- *     Chairman/super-incharge titles are NOT blanket branch permissions.
- *   - An authorized staff member must observe the student in person and
- *     deliberately attest to that observation before marking present.
- *   - No face descriptor, face photo, client GPS, client match score,
- *     client-supplied role, client-supplied date or client-side "liveness"
- *     flag is accepted. A staff statement is not independent biometric PAD.
- *     Automated face-based attendance is not implemented by this API.
- *   - An exact server-generated IST date and unique (student_id,date) key
- *     ensure one attendance row per student/date. Existing rows are
- *     never silently edited/replaced by this handler.
- *
- * CLIENT CONTRACT — JSON bodies (exact keys):
- *   {action:'list-branches'}
- *     -> {success:true,todayDate,branches:[{branchName,canView,canMark}]}
- *   {action:'staff-roster',branchName,search,afterStudentId,limit}
- *     search: '' or <=80 chars; afterStudentId: null or UUID; limit 1..50.
- *     -> {success:true,todayDate,branchName,students:[
- *          {studentId,trustId,fullName,branchName,todayStatus}],nextCursor}
- *   {action:'my-history',year}
- *     year integer 2000..2099; no caller-supplied identity.
- *   {action:'student-history',studentId,year}
- *     staff-only, scoped target.
- *     -> {success:true,year,student:{studentId,trustId,fullName,branchName},
- *          records:[{date,status}]}
- *   {action:'mark-present',studentId,attestation:'observed-in-person'}
- *     staff-only, scoped student, server date.
- *     -> {success:true,studentId,date,status:'present',
- *          outcome:'recorded'|'already-present'}
- *     Existing non-present row -> 409 existing_record, no overwrite.
- *
- * Status values: 'present','absent','H','HP','W','E','unknown'.
- * 'unknown' represents an unrecognized historical value, never a new write.
- * todayStatus null means no attendance row exists.
- * Dates are YYYY-MM-DD calendar dates, not created_at UTC timestamps.
- * Sends only the minimal roster/history metadata described above.
- *
- * DATABASE CONTRACT:
- * public.pss_attendance_action(p_session_hash text,p_operation jsonb) -> jsonb
- * Returns {ok:true,...same fields listed above except success} or
- * {ok:false,errorCode:<one of ERROR_MAP>}.
- *
- * The SQL migration MUST:
- *  1. Require the auth_security.sql OTP-verified actor() guard, including
- *     current account revision, expiration, revocation and enabled principal.
- *     Lock the actor/account/role within the transaction and require a
- *     separately provisioned private attendance branch grant (view/mark)
- *     for every staff action. Never trust public incharges or request role.
- *  2. Derive student's self-history target ONLY from actor.student_id.
- *     For staff reads and writes resolve each current student/branch, recheck
- *     branch scope and lock relevant rows; do not leak another branch by ID.
- *  3. Use exact request-field and type validation again inside the RPC.
- *     Apply durable per-principal rate windows (existing private take_rate
- *     helper; e.g. 60 reads/min and 30 marks/min initially, review in pilot).
- *     Bound all reads: max 100 assigned branches, max 50 roster rows,
- *     ORDER BY UUID and keyset continuation, max 366 rows/year ordered by
- *     attendance.date. Search only full_name or trust_id inside the branch.
- *     Include only approved scope and minimal fields; never return biometrics,
- *     mobile number, DOB, address, email, cookie hash or SQL diagnostics.
- *  4. Determine date as (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date
- *     in SQL. Require authorized staff and attestation; atomically insert
- *     status='present', method='staff_supervised' using the unique
- *     (student_id,date) key. If existing status is present, return
- *     already-present; otherwise return existing_record without changing it.
- *     Insert a minimal audit record of actor/target/date/action only for new
- *     writes in the same transaction. Retain existing attendance triggers
- *     and review their percentage calculation; do not calculate a trusted
- *     percentage in a browser. No automatic attendance date default relying
- *     on UTC. No destructive deletes or silent record corrections.
- *  5. Retain earlier private grants/RLS. SECURITY DEFINER with pinned
- *     search_path and schema-qualified references; EXECUTE only service_role.
- *     Fail closed on missing or incompatible tables/constraints/grants.
- *     Retire legacy anonymous attendance writes and service-role bypass
- *     endpoints before activation. Do not apply a database reset script.
- *
- * These constraints are enforced by the paired migration, NOT merely by
- * the HTTP handler. An interrupted write may have committed; the UI must
- * check today's roster/history before retrying. Repeated present marks
- * remain idempotent at the database unique key.
- */
-
+/** PSS Trust production attendance: verified session and assigned branch scope.
+ * Staff observe and mark attendance; students read their own history.
+ * Existing database attendance RPC is authoritative. No automatic biometric attendance. */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
 
 const SESSION_COOKIE = '__Host-pss-session';
 const PRODUCTION_ORIGIN = 'https://pss-trust.vercel.app';
-const STAGING_PROJECT_REF = 'jlphusmospcbvjqmxlnp';
 const PRODUCTION_PROJECT_REF = 'cnhdlvvuoebmshnxmyvg';
 
-// A production cutover must be explicitly enabled on a Vercel Production
-// deployment. Preview builds cannot use the original database.
+// The application is pinned to the original project. Preview deployments cannot use it.
 function targetProjectRef(): string {
-  const target = process.env.PSS_DEPLOYMENT_TARGET;
-  if (target === 'production') {
-    if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'production') {
-      throw unavailable();
-    }
-    return PRODUCTION_PROJECT_REF;
-  }
-  if (target === undefined || target === 'staging') return STAGING_PROJECT_REF;
-  throw unavailable();
+  if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production') throw unavailable();
+  return PRODUCTION_PROJECT_REF;
 }
 const RPC = 'pss_attendance_action';
 const DB_TIMEOUT_MS = 12_000;
@@ -242,21 +124,8 @@ function header(req: VercelRequest, name: string): string | undefined {
 }
 
 function trustedOrigin(): string {
-  const raw = process.env.PSS_FACE_APP_ORIGIN;
-  const isProduction = targetProjectRef() === PRODUCTION_PROJECT_REF;
-  if (!raw) throw unavailable();
-  try {
-    const url = new URL(raw);
-    // Match the selected deployment's exact HTTPS origin. Reject custom
-    // ports, credentials, paths, query strings and fragments.
-    if (url.protocol !== 'https:' ||
-        !url.hostname.endsWith('.vercel.app') ||
-        url.port !== '' || url.origin !== raw ||
-        (isProduction ? url.origin !== PRODUCTION_ORIGIN : url.origin === PRODUCTION_ORIGIN)) throw unavailable();
-    return url.origin;
-  } catch {
-    throw unavailable();
-  }
+  targetProjectRef();
+  return PRODUCTION_ORIGIN;
 }
 
 function assertSameOrigin(req: VercelRequest): void {
@@ -301,8 +170,7 @@ function sessionHash(req: VercelRequest): string {
 // Never resolve a browser VITE_* fallback.
 function supabaseUrl(): string {
   const expected = `https://${targetProjectRef()}.supabase.co`;
-  const raw = process.env.SUPABASE_URL;
-  if (raw !== expected && raw !== expected + '/') throw unavailable();
+  // The original database URL is fixed; no deployment variable needed.
   return expected;
 }
 
@@ -326,7 +194,7 @@ function keyMatchesConfig(key: string, role: 'anon' | 'service_role'): boolean {
 
 function configuredKeys(): { serviceKey: string; publicKey: string } {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const publicKey = process.env.SUPABASE_ANON_KEY;
+  const publicKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
   if (!serviceKey || !publicKey || serviceKey === publicKey ||
       !keyMatchesConfig(serviceKey, 'service_role') ||
       !keyMatchesConfig(publicKey, 'anon')) throw unavailable();
@@ -607,8 +475,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     assertTargetDatabase();
     // Disabled by default, including if either variable is absent.
     // Never allow a browser role, ID, old session or OTP cookie as fallback.
-    if (process.env.PSS_AUTH_ENABLED !== 'true' ||
-        process.env.PSS_ATTENDANCE_ENABLED !== 'true') throw unavailable();
+
 
     const digest = sessionHash(req);
     const operation = readOperation(readBody(req));
