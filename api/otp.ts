@@ -5,7 +5,7 @@ import { originalProject, serviceKey, publicKey, cleanSetting, encodedSetting, k
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import nodemailer, { type Transporter } from 'nodemailer';
-import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 
 const PRODUCTION_ORIGIN = 'https://pss-trust.vercel.app';
@@ -16,6 +16,7 @@ function targetProjectRef(): string {
   if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production') throw unavailable();
   return PRODUCTION_PROJECT_REF;
 }
+const RECOVERY_COOKIE = '__Host-pss-recovery';
 const OTP_COOKIE = '__Host-pss-otp';
 const SESSION_COOKIE = '__Host-pss-session';
 const DB_FUNCTION = 'pss_auth_action';
@@ -39,6 +40,8 @@ type SafeUser = {
 };
 
 type AuthAction =
+  | { action: 'request-password-reset'; email: string }
+  | { action: 'reset-password'; email: string; code: string; expiresAt: number; newPassword: string }
   | { action: 'start-login'; email: string; password: string }
   | { action: 'start-student-login'; email: string }
   | { action: 'verify-login-otp'; otp: string }
@@ -207,6 +210,21 @@ function readRequest(req: VercelRequest): AuthAction {
   if (!isRecord(body)) throw invalidRequest();
 
   switch (body.action) {
+    case 'request-password-reset':
+      exactFields(body, ['action', 'email']);
+      return { action: body.action, email: emailOrThrow(body.email) };
+
+    case 'reset-password':
+      exactFields(body, ['action', 'email', 'code', 'expiresAt', 'newPassword']);
+      if (typeof body.code !== 'string' || !/^\d{6,10}$/.test(body.code) ||
+          typeof body.expiresAt !== 'number' || !Number.isSafeInteger(body.expiresAt) ||
+          typeof body.newPassword !== 'string' || body.newPassword.length < 10 ||
+          Buffer.byteLength(body.newPassword, 'utf8') > 72 || body.newPassword.includes('\0')) {
+        throw invalidRequest('Check the verification code and new password.');
+      }
+      return { action: body.action, email: emailOrThrow(body.email), code: body.code,
+        expiresAt: body.expiresAt, newPassword: body.newPassword };
+
     case 'start-login':
       exactFields(body, ['action', 'email', 'password']);
       if (typeof body.password !== 'string' || body.password.length === 0 ||
@@ -498,11 +516,10 @@ async function deliverCode(recipient: string, otp: string): Promise<void> {
   }
 }
 
-/** Verify credentials against Supabase Auth, using a separate public client. */
-async function verifiedStaffSubject(email: string, password: string): Promise<string> {
+function passwordClient() {
   const key = publicKey();
   if (!key) throw configError('SUPABASE_ANON_KEY');
-  const client = createClient(supabaseUrl(), key, {
+  return createClient(supabaseUrl(), key, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -510,7 +527,102 @@ async function verifiedStaffSubject(email: string, password: string): Promise<st
     },
     global: { fetch: timedFetch },
   });
+}
 
+// Recovery never issues a portal session. A separate HttpOnly proof binds a
+// short-lived Supabase recovery code to this browser and email. Supabase
+// consumes the code once. The database rate limits requests across instances.
+function recoveryProof(email: string, code: string, expires: number): string {
+  const digest = keyedHash('password-recovery', JSON.stringify([email, code, expires]));
+  return Buffer.from(digest, 'hex').toString('base64url');
+}
+
+async function limitRecovery(req: VercelRequest, email: string, step: 'send' | 'verify') {
+  await authRpc({
+    action: 'preflight-login', mode: 'staff-password', ipKey: ipKey(req),
+    emailKey: keyedHash('password-recovery-' + step, email),
+  });
+}
+
+async function requestRecovery(req: VercelRequest, res: VercelResponse, email: string) {
+  const transport = smtp();
+  const from = emailOrThrow(cleanSetting(process.env.SMTP_USER));
+  await limitRecovery(req, email, 'send');
+  const { data, error } = await database().auth.admin.generateLink({ type: 'recovery', email });
+  if (error && error.code !== 'user_not_found' && error.status !== 404 &&
+      error.status !== 422 && error.status !== 400) {
+    console.error('PSS recovery: unable to generate code', error.status);
+    throw unavailable();
+  }
+  const expires = Date.now() + OTP_SECONDS * 1000;
+  let proof = newToken();
+  // Unknown or unconfirmed accounts receive an indistinguishable dummy
+  // receipt. Only send mail to the address returned by the identity provider.
+  if (!error && data?.user?.email_confirmed_at && normalizeEmail(data.user.email) === email) {
+    const code = data.properties?.email_otp;
+    if (data.properties?.verification_type !== 'recovery' || !code || !/^\d{6,10}$/.test(code)) {
+      console.error('PSS recovery: unexpected recovery receipt');
+      throw unavailable();
+    }
+    proof = recoveryProof(email, code, expires);
+    try {
+      const sent = await transport.sendMail({
+        from: { name: 'PSS Trust', address: from }, to: { name: '', address: email },
+        subject: 'Reset your PSS Trust password',
+        text: [
+          'Your PSS Trust password reset code is: ' + code,
+          'Enter it on the same device and browser within 5 minutes. This is not a sign-in code.',
+          'Never share this code. If you did not request a password change, ignore this email.',
+        ].join('\n\n'),
+      });
+      if (!sent.accepted?.length) throw unavailable();
+    } catch {
+      // A mail failure must not reveal whether a given email is registered.
+      console.error('PSS recovery: SMTP delivery failed');
+      proof = newToken();
+    }
+  }
+  res.setHeader('Set-Cookie', activeCookie(RECOVERY_COOKIE, proof, expires, OTP_SECONDS));
+  res.status(200).json({ success: true, expiresAt: expires });
+}
+
+async function finishRecovery(
+  req: VercelRequest, res: VercelResponse, action: Extract<AuthAction, { action: 'reset-password' }>,
+) {
+  const { email, code, expiresAt } = action;
+  const proof = readCookie(req, RECOVERY_COOKIE);
+  const reject = () => new AuthRequestError(400, 'invalid-reset', 'Invalid or expired reset code.');
+  if (!proof || expiresAt <= Date.now() || expiresAt > Date.now() + OTP_SECONDS * 1000 + 5000) throw reject();
+  await limitRecovery(req, email, 'verify');
+  const expected = recoveryProof(email, code, expiresAt);
+  if (!timingSafeEqual(Buffer.from(proof), Buffer.from(expected))) throw reject();
+
+  // Use the recovered user's temporary session for the password update.
+  // Never accept a user ID, a role, or a Supabase token from the browser.
+  const client = passwordClient();
+  const { data, error } = await client.auth.verifyOtp({ type: 'recovery', email, token: code });
+  if (error?.status === 429) throw fromDatabaseError('rate_limited');
+  if (error && (!error.status || error.status >= 500)) throw unavailable();
+  if (error || !data?.session) throw reject();
+  res.setHeader('Set-Cookie', clearCookie(RECOVERY_COOKIE));
+  try {
+    if (!data.user?.email_confirmed_at || !isUuid(data.user.id) ||
+        normalizeEmail(data.user.email) !== email || data.session.user.id !== data.user.id) throw reject();
+    const updated = await client.auth.updateUser({ password: action.newPassword });
+    if (updated.error || updated.data.user?.id !== data.user.id) {
+      throw new AuthRequestError(400, 'reset-update', 'Password could not be updated. Request a new code and use a different password.');
+    }
+    res.setHeader('Set-Cookie', [
+      clearCookie(RECOVERY_COOKIE), clearCookie(SESSION_COOKIE), clearCookie(OTP_COOKIE),
+    ]);
+    res.status(200).json({ success: true });
+  } finally {
+    try { await client.auth.signOut({ scope: 'global' }); } catch { /* No tokens leave the server. */ }
+  }
+}
+
+async function verifiedStaffSubject(email: string, password: string): Promise<string> {
+  const client = passwordClient();
   let temporarySession = false;
   try {
     const { data, error } = await client.auth.signInWithPassword({ email, password });
@@ -730,10 +842,15 @@ function anonymous(res: VercelResponse): void {
   if (!mailSettings()) setup.push('MAIL');
   const studentConfigured = setup.length === 0;
   if (!publicKey()) setup.push('AUTH');
+  const issues = setup.includes('AUTH') || setup.includes('DB') ? keyIssues() : null;
+  // Report a shared category only if BOTH keys fail the same check. No
+  // key metadata, project ID, or individual failure details leave the server.
+  const sharedKeyIssue = issues?.database && issues.database === issues.passwordAuth
+    ? issues.database : null;
   if (setup.length && !setupLogged) {
     setupLogged = true;
     console.error('PSS Production settings', {
-      ...keyIssues(),
+      ...issues,
       otp: key ? null : encodedSetting('PSS_AUTH_OTP_SECRET') ? 'format' : 'missing',
       mail: setup.includes('MAIL') ? 'check SMTP settings' : null,
     });
@@ -742,6 +859,7 @@ function anonymous(res: VercelResponse): void {
   res.status(200).json({
     success:true, authenticated:false, staffConfigured:setup.length === 0, studentConfigured,
     ...(setup.length ? { setup } : {}),
+    ...(sharedKeyIssue ? { keyPair: sharedKeyIssue } : {}),
   });
 }
 
@@ -858,9 +976,15 @@ export default async function handler(
     action = readRequest(req);
     // Signed-out visitors do not require a database lookup. Validate
     // credentials on use, and verify every existing session with the DB.
-    if (action.action === 'start-login' && !publicKey()) throw configError('SUPABASE_ANON_KEY');
+    if (['start-login', 'request-password-reset', 'reset-password'].includes(action.action) && !publicKey()) throw configError('SUPABASE_ANON_KEY');
 
     switch (action.action) {
+      case 'request-password-reset':
+        await requestRecovery(req, res, action.email);
+        return;
+      case 'reset-password':
+        await finishRecovery(req, res, action);
+        return;
       case 'start-login':
       case 'start-student-login':
         await beginLogin(req, res, action);
@@ -898,6 +1022,7 @@ export default async function handler(
     // request strings or serialization buffers. Do not log request bodies.
     if (action?.action === 'start-login') action.password = '';
     if (action?.action === 'verify-login-otp') action.otp = '';
+    if (action?.action === 'reset-password') { action.code = ''; action.newPassword = ''; }
     if (action?.action === 'change-password') {action.password='';action.newPassword='';}
   }
 }
