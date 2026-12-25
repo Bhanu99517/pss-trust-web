@@ -856,7 +856,7 @@ type PortalUser = {
 type VerifiedSession = { user: PortalUser; expiresAt: number };
 type PortalState =
   | { kind: 'checking' }
-  | { kind: 'anonymous' }
+  | { kind: 'anonymous'; staffConfigured?: boolean }
   | { kind: 'verified'; session: VerifiedSession }
   | { kind: 'unavailable' }
   | { kind: 'signing-out' }
@@ -1002,7 +1002,7 @@ function SessionGate({
       const result = await portalAuth('session', controller.signal);
       if (!mounted.current || request.current !== controller || logoutRequested.current) return;
       if (isRecord(result) && result.success === true && result.authenticated === false) {
-        setState({ kind: 'anonymous' });
+        setState({ kind: 'anonymous', staffConfigured: result.staffConfigured !== false });
         return;
       }
       const session = parseVerifiedSession(result);
@@ -1108,6 +1108,7 @@ function SessionGate({
     return (
       <PortalMessage title="Sign-out not confirmed" message="The secured view is closed, but the server has not confirmed session revocation. Retry signing out, especially on a shared device.">
         <button type="button" className={PORTAL_BUTTON} onClick={logout}>Retry sign-out</button>
+        <a className="font-semibold text-teal-700" href={loginPath}>Return to sign-in</a>
       </PortalMessage>
     );
   }
@@ -1120,7 +1121,14 @@ function SessionGate({
     );
   }
   if (state.kind === 'anonymous') {
-    if (allowAnonymous) return <>{children(null, logout)}</>;
+    if (allowAnonymous) return <>
+      {state.staffConfigured === false && (
+        <div role="alert" className="bg-amber-50 text-amber-900 p-3 text-center text-sm">
+          Staff sign-in needs server configuration. Contact PSS Trust staff before requesting a code.
+        </div>
+      )}
+      {children(null, logout)}
+    </>;
     return (
       <PortalMessage title="Sign-in required" message="Please sign in with an independently approved PSS Trust account.">
         <Link className={PORTAL_BUTTON} to={loginPath}>{loginPath === '/signup' ? 'Student sign-in' : 'Admin Login'}</Link>

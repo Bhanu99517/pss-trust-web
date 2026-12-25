@@ -1,22 +1,14 @@
+import { originalProject, serviceKey } from '../server/portalKeys.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createHash, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 const ORIGIN = 'https://pss-trust.vercel.app';
-const PROJECT = 'cnhdlvvuoebmshnxmyvg';
+const PROJECT = originalProject;
 const URL = `https://${PROJECT}.supabase.co`;
-const MUTATIONS = new Set(['student-profile','submit-application','update-student','suspend-student','application-status','add-notice','update-notice','archive-notice','update-branch','application-document','approve-student-login']);
+const MUTATIONS = new Set(['student-profile','submit-application','update-student','suspend-student','application-status','add-notice','update-notice','archive-notice','update-branch','application-document','approve-student-login','approve-staff-login']);
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-function validKey(key: string): boolean {
-  if (/^sb_secret_[A-Za-z0-9_-]+$/.test(key)) return true;
-  try {
-    const parts = key.split('.');
-    if (parts.length !== 3) return false;
-    const c: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString());
-    return record(c) && c.ref === PROJECT && c.role === 'service_role';
-  } catch { return false; }
-}
 function sessionHash(req: VercelRequest): string | null {
   const raw = req.headers.cookie;
   if (typeof raw !== 'string' || raw.length > 8192) return null;
@@ -36,9 +28,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   if (req.method !== 'POST') { res.setHeader('Allow','POST'); return fail(405,'method-not-allowed','POST required.'); }
   if (req.headers.origin !== ORIGIN || req.headers.host !== new globalThis.URL(ORIGIN).host ||
       (req.headers['sec-fetch-site'] !== undefined && req.headers['sec-fetch-site'] !== 'same-origin')) return fail(403,'forbidden-origin','Request not authorized.');
-  const key=process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-  if ((process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production') || !validKey(key))
-    return fail(503,'unavailable','Dashboard is not configured or is temporarily unavailable.');
+  if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production')
+    return fail(503,'unavailable','Dashboard is available on the production site.');
   if (typeof req.headers['content-type']!=='string' || !/^application\/json(?:;|$)/i.test(req.headers['content-type'])) return fail(415,'bad-request','JSON required.');
   let body: unknown;
   try { if (typeof req.body==='string') { if(req.body.length>2900000) throw new Error(); body=JSON.parse(req.body); } else body=req.body; }
@@ -51,6 +42,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   const hash=sessionHash(req);
   if (!hash) return fail(401,'not-authenticated','Sign in again to access your account.');
   try {
+    const key=serviceKey();
+    if (!key) {
+      console.error('PSS dashboard: check the original project SUPABASE_SERVICE_ROLE_KEY in Production.');
+      return fail(503,'configuration-error','Dashboard database connection is not configured. Contact PSS Trust staff.');
+    }
     const db=createClient(URL,key,{auth:{autoRefreshToken:false,persistSession:false,detectSessionInUrl:false}});
     let operation = body;
     let uploadedPath: string | null=null;
@@ -76,6 +72,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       : db.rpc('pss_portal_action',{p_session_hash:hash,p_operation:operation});
     const {data,error}=await query.abortSignal(AbortSignal.timeout(12000));
     if (error) console.error('PSS dashboard RPC', {action:body.action, code:error.code});
+    if (error?.code === 'PGRST202' || error?.code === '42883') return fail(503,'database-setup','Dashboard functions are missing in the connected database. Contact PSS Trust staff.');
     if (error || !record(data)) return fail(503,'unavailable','Database access is temporarily unavailable.');
     if (data.ok!==true) {
       if(uploadedPath) await db.storage.from('documents').remove([uploadedPath]);
@@ -85,6 +82,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       if(data.code==='rate-limited') return fail(429,'rate-limited','Too many requests. Please wait before retrying.');
       if(data.code==='bad-request') return fail(400,'bad-request','Check the supplied fields and try again.');
       if(data.code==='protected-field') return fail(409,'protected-field','Login email, branch, and account status are protected. Ask the Trust administrator to change them.');
+      if(data.code==='staff-binding') return fail(409,'staff-binding','Check that this staff record matches a confirmed Supabase Auth user ID and email. No changes were made.');
       if(data.code==='conflict') return fail(409,'conflict','This record was already changed. Refresh and try again.');
       if(data.code==='too-many-records') return fail(503,'too-many-records','Too many records for the recovery view. Ask staff to enable pagination.');
       return fail(503,'unavailable','Database access is temporarily unavailable.');

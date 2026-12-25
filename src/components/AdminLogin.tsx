@@ -119,7 +119,13 @@ export default function AdminLogin({ onBack }: AdminLoginProps) {
 
       if (activeRequest.current !== controller) return;
       if (!response.ok) {
-        setError(loginError(response.status));
+        const result: unknown = await response.json().catch(() => null);
+        if (activeRequest.current !== controller) return;
+        const code = isRecord(result) ? result.code : null;
+        if (code === 'mail-delivery') setError('Email delivery failed. Please try again later or contact PSS Trust staff.');
+        else if (code === 'configuration-error' || code === 'mail-configuration' || code === 'database-setup')
+          setError('Sign-in setup is incomplete. Contact PSS Trust staff.');
+        else setError(loginError(response.status));
         return;
       }
 

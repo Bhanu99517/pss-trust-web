@@ -1,6 +1,7 @@
 /** PSS Trust production authentication: password + OTP for staff, email OTP for approved students.
  * Uses the original project's private RPCs and HttpOnly cookies. See .env.example.
  * Legacy public OTP/signup endpoints remain retired. No staging feature flags required. */
+import { originalProject, serviceKey, publicKey, cleanSetting } from '../server/portalKeys.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import nodemailer, { type Transporter } from 'nodemailer';
@@ -8,7 +9,7 @@ import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
 import { isIP } from 'node:net';
 
 const PRODUCTION_ORIGIN = 'https://pss-trust.vercel.app';
-const PRODUCTION_PROJECT_REF = 'cnhdlvvuoebmshnxmyvg';
+const PRODUCTION_PROJECT_REF = originalProject;
 
 // The application is pinned to the original project. Preview deployments cannot use it.
 function targetProjectRef(): string {
@@ -79,6 +80,11 @@ class AuthRequestError extends Error {
 }
 
 let mailer: Transporter | null = null;
+
+function configError(setting: string): AuthRequestError {
+  console.error('PSS auth: check Production setting', setting);
+  return new AuthRequestError(503, 'configuration-error', 'Sign-in is not configured. Contact PSS Trust staff.');
+}
 
 function unavailable(): AuthRequestError {
   return new AuthRequestError(503, 'service-unavailable', 'Authentication is temporarily unavailable. Contact PSS Trust staff if the problem continues.');
@@ -248,41 +254,6 @@ function supabaseUrl(): string {
   return expected;
 }
 
-function keyMatchesConfig(key: string, role: 'anon' | 'service_role'): boolean {
-  if (!key || key.length > 16384) return false;
-  const prefix = role === 'anon' ? 'sb_publishable_' : 'sb_secret_';
-  // New keys are opaque; the pinned project must validate them at runtime.
-  if (key.startsWith(prefix)) return /^[A-Za-z0-9_-]+$/.test(key.slice(prefix.length));
-  // For legacy JWT keys, reject an obviously wrong project or role before
-  // transmitting it. This is only a configuration sanity check, NOT JWT
-  // verification or user authentication. Supabase verifies the signature.
-  const parts = key.split('.');
-  if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
-  try {
-    const claims: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-    return isRecord(claims) && claims.ref === targetProjectRef() && claims.role === role;
-  } catch {
-    return false;
-  }
-}
-
-function configuredKeys(): { serviceKey: string; publicKey: string } {
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const publicKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-  if (!serviceKey || !publicKey || serviceKey === publicKey ||
-      !keyMatchesConfig(serviceKey, 'service_role') ||
-      !keyMatchesConfig(publicKey, 'anon')) {
-    console.error('PSS auth configuration: missing or wrong-project Supabase key');
-    throw new AuthRequestError(503,'configuration-error','Sign-in is not configured. Contact PSS Trust staff.');
-  }
-  return { serviceKey, publicKey };
-}
-
-function assertTargetDatabase(): void {
-  supabaseUrl();
-  configuredKeys();
-}
-
 function timedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const rawUrl = typeof input === 'string' ? input :
     input instanceof URL ? input.href : input.url;
@@ -299,11 +270,12 @@ function timedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respo
 
 function database(): SupabaseClient {
   const url = supabaseUrl();
-  const { serviceKey } = configuredKeys();
+  const key = serviceKey();
+  if (!key) throw configError('SUPABASE_SERVICE_ROLE_KEY');
   try {
     // Create a server-only client with the currently validated target
     // credentials. Never reuse a client created with another environment.
-    return createClient(url, serviceKey, {
+    return createClient(url, key, {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
@@ -334,6 +306,8 @@ async function authRpc(operation: JsonRecord): Promise<JsonRecord> {
       .abortSignal(abort.signal);
 
     if (error) console.error('PSS auth RPC', { action: operation.action, code: error.code });
+    if (error?.code === 'PGRST202' || error?.code === '42883')
+      throw new AuthRequestError(503,'database-setup','Authentication functions are missing. Contact PSS Trust staff.');
     if (error || abort.signal.aborted || !isRecord(data)) throw unavailable();
     if (data.ok === false) throw fromDatabaseError(data.errorCode);
     if (data.ok !== true) throw unavailable();
@@ -389,7 +363,7 @@ function newToken(): string {
 }
 
 function secretBytes(): Buffer {
-  const value = process.env.PSS_AUTH_OTP_SECRET;
+  const value = cleanSetting(process.env.PSS_AUTH_OTP_SECRET);
   if (!value || !validToken(value)) {
     console.error('PSS auth configuration: missing or invalid PSS_AUTH_OTP_SECRET');
     throw new AuthRequestError(503,'configuration-error','Sign-in is not configured. Contact PSS Trust staff.');
@@ -444,10 +418,11 @@ function clearCookie(name: string): string {
 
 function smtp(): Transporter {
   if (mailer) return mailer;
-  const user = normalizeEmail(process.env.SMTP_USER);
-  const pass = process.env.SMTP_PASS;
-  const host = process.env.SMTP_HOST ?? 'smtp.gmail.com';
-  const port = Number(process.env.SMTP_PORT ?? '587');
+  const user = normalizeEmail(cleanSetting(process.env.SMTP_USER));
+  const host = cleanSetting(process.env.SMTP_HOST) || 'smtp.gmail.com';
+  const port = Number(cleanSetting(process.env.SMTP_PORT) || '587');
+  const pass = host === 'smtp.gmail.com'
+    ? cleanSetting(process.env.SMTP_PASS).replace(/\s+/g, '') : process.env.SMTP_PASS;
 
   if (!user || !pass || !/^[a-zA-Z0-9.-]+$/.test(host) ||
       (port !== 465 && port !== 587)) {
@@ -472,7 +447,7 @@ function smtp(): Transporter {
 }
 
 async function deliverCode(recipient: string, otp: string): Promise<void> {
-  const from = normalizeEmail(process.env.SMTP_USER);
+  const from = normalizeEmail(cleanSetting(process.env.SMTP_USER));
   const to = normalizeEmail(recipient);
   if (!from || !to || !/^\d{6}$/.test(otp)) throw unavailable();
 
@@ -505,8 +480,9 @@ async function deliverCode(recipient: string, otp: string): Promise<void> {
 
 /** Verify credentials against Supabase Auth, using a separate public client. */
 async function verifiedStaffSubject(email: string, password: string): Promise<string> {
-  const { publicKey } = configuredKeys();
-  const client = createClient(supabaseUrl(), publicKey, {
+  const key = publicKey();
+  if (!key) throw configError('SUPABASE_ANON_KEY');
+  const client = createClient(supabaseUrl(), key, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -721,17 +697,25 @@ async function verifyLogin(
   res.status(200).json({ success: true, authenticated: true, ...session });
 }
 
+// Presence and format only. No database rows, keys or addresses are returned.
+function anonymous(res: VercelResponse): void {
+  const host = cleanSetting(process.env.SMTP_HOST) || 'smtp.gmail.com';
+  const configured = Boolean(serviceKey() && validToken(cleanSetting(process.env.PSS_AUTH_OTP_SECRET)) &&
+    normalizeEmail(cleanSetting(process.env.SMTP_USER)) && cleanSetting(process.env.SMTP_PASS) &&
+    /^[a-zA-Z0-9.-]+$/.test(host) && [465,587].includes(Number(cleanSetting(process.env.SMTP_PORT) || '587')));
+  res.setHeader('Set-Cookie', clearCookie(SESSION_COOKIE));
+  res.status(200).json({success:true, authenticated:false, staffConfigured:configured && Boolean(publicKey()), studentConfigured:configured});
+}
+
 async function getSession(req: VercelRequest, res: VercelResponse): Promise<void> {
   const sessionHash = cookieHash(req, SESSION_COOKIE);
   if (!sessionHash) {
-    res.setHeader('Set-Cookie', clearCookie(SESSION_COOKIE));
-    res.status(200).json({ success: true, authenticated: false });
+    anonymous(res);
     return;
   }
   const data = await authRpc({ action: 'session', sessionHash });
   if (data.authenticated === false) {
-    res.setHeader('Set-Cookie', clearCookie(SESSION_COOKIE));
-    res.status(200).json({ success: true, authenticated: false });
+    anonymous(res);
     return;
   }
   const session = readSession(data);
@@ -834,9 +818,9 @@ export default async function handler(
   try {
     assertSameOrigin(req);
     action = readRequest(req);
-    // Applies to every modern action, including session and logout. A bad
-    // configuration must never access any other database, even to revoke.
-    assertTargetDatabase();
+    // Signed-out visitors do not require a database lookup. Validate
+    // credentials on use, and verify every existing session with the DB.
+    if (action.action === 'start-login' && !publicKey()) throw configError('SUPABASE_ANON_KEY');
 
     switch (action.action) {
       case 'start-login':

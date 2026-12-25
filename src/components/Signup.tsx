@@ -206,6 +206,10 @@ export default function Signup({ onBack, onSuccess }: SignupProps) {
         setError('Too many requests. Wait before trying again. Server limits still apply.');
         return;
       }
+      if (operation === 'start' && ['mail-configuration','mail-delivery','configuration-error','database-setup'].includes(code)) {
+        setError(code === 'mail-delivery' ? 'Email delivery failed. Please try again later or contact PSS Trust staff.' : 'Sign-in setup is incomplete. Please contact PSS Trust staff.');
+        return;
+      }
       if (operation === 'start' && reply.status === 400) {
         setError('Enter a valid email address.');
         return;
@@ -281,7 +285,9 @@ export default function Signup({ onBack, onSuccess }: SignupProps) {
       if (session.kind === 'anonymous') {
         clearChallenge();
         setPhase('email');
-        if (operation === 'continue') setError('Your session has expired. Sign in again.');
+        if (isRecord(reply.body) && reply.body.studentConfigured === false)
+          setError('Student sign-in needs server configuration. Please contact PSS Trust staff.');
+        else if (operation === 'continue') setError('Your session has expired. Sign in again.');
         return;
       }
 
@@ -523,12 +529,13 @@ export default function Signup({ onBack, onSuccess }: SignupProps) {
             </div>
           )}
 
-          {phase === 'unavailable' && (
+          {phase === 'unavailable' && (<>
             <button type="button" onClick={() => void run('session', { action: 'session' })}
               disabled={disabled} className={PRIMARY}>
               {busy === 'session' ? 'Checking...' : 'Retry Session Check'}
             </button>
-          )}
+            <button type="button" disabled={disabled} className="w-full text-sm text-slate-700" onClick={() => void run('logout',{action:'logout'})}>Sign out on this device</button>
+          </>)}
 
           {phase === 'logout-unconfirmed' && (
             <button type="button" onClick={() => void run('logout', { action: 'logout' })}

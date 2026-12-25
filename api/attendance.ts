@@ -1,13 +1,14 @@
 /** PSS Trust production attendance: verified session and assigned branch scope.
  * Staff observe and mark attendance; students read their own history.
  * Existing database attendance RPC is authoritative. No automatic biometric attendance. */
+import { originalProject, serviceKey } from '../server/portalKeys.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
 
 const SESSION_COOKIE = '__Host-pss-session';
 const PRODUCTION_ORIGIN = 'https://pss-trust.vercel.app';
-const PRODUCTION_PROJECT_REF = 'cnhdlvvuoebmshnxmyvg';
+const PRODUCTION_PROJECT_REF = originalProject;
 
 // The application is pinned to the original project. Preview deployments cannot use it.
 function targetProjectRef(): string {
@@ -174,38 +175,6 @@ function supabaseUrl(): string {
   return expected;
 }
 
-function keyMatchesConfig(key: string, role: 'anon' | 'service_role'): boolean {
-  if (!key || key.length > 16384) return false;
-  const prefix = role === 'anon' ? 'sb_publishable_' : 'sb_secret_';
-  // New keys are opaque; the pinned project must validate them at runtime.
-  if (key.startsWith(prefix)) return /^[A-Za-z0-9_-]+$/.test(key.slice(prefix.length));
-  // For legacy JWT keys, reject an obviously wrong project or role before
-  // transmitting it. This is only a configuration sanity check, NOT JWT
-  // verification or user authentication. Supabase verifies the signature.
-  const parts = key.split('.');
-  if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
-  try {
-    const claims: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-    return isRecord(claims) && claims.ref === targetProjectRef() && claims.role === role;
-  } catch {
-    return false;
-  }
-}
-
-function configuredKeys(): { serviceKey: string; publicKey: string } {
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const publicKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-  if (!serviceKey || !publicKey || serviceKey === publicKey ||
-      !keyMatchesConfig(serviceKey, 'service_role') ||
-      !keyMatchesConfig(publicKey, 'anon')) throw unavailable();
-  return { serviceKey, publicKey };
-}
-
-function assertTargetDatabase(): void {
-  supabaseUrl();
-  configuredKeys();
-}
-
 function timedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const rawUrl = typeof input === 'string' ? input :
     input instanceof URL ? input.href : input.url;
@@ -222,11 +191,12 @@ function timedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respo
 
 function database(): SupabaseClient {
   const url = supabaseUrl();
-  const { serviceKey } = configuredKeys();
+  const key = serviceKey();
+  if (!key) throw unavailable();
   try {
     // Create a server-only client with the currently validated target
     // credentials. Never reuse a client created with another environment.
-    return createClient(url, serviceKey, {
+    return createClient(url, key, {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
@@ -472,11 +442,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   try {
     assertSameOrigin(req);
-    assertTargetDatabase();
-    // Disabled by default, including if either variable is absent.
-    // Never allow a browser role, ID, old session or OTP cookie as fallback.
-
-
     const digest = sessionHash(req);
     const operation = readOperation(readBody(req));
 

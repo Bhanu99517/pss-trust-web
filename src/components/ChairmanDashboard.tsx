@@ -249,7 +249,21 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
 
   const handleDeleteNotice = async (id: string) => { if(confirm('Archive this notice?')) await savePortal('archive-notice',{id}); };
 
-  const handleDeleteIncharge = async (id: string, email: string) => { pausedAction(); };
+  const approveStaffLogin = (person: {id:string; email:string; branch?:string; role:string}) => {
+    const branches = [...new Set((person.branch || '').split(',').map(name => name.trim()).filter(Boolean))];
+    if (!person.email || !branches.length || !['branch_incharge','super_incharge'].includes(person.role)) {
+      alert('Check the staff email, role and branch assignment first.');
+      return;
+    }
+    const role = person.role === 'super_incharge' ? 'Super Incharge' : 'Branch Incharge';
+    const details = [person.email, role, branches.join(', ')].join(' · ');
+    if (!confirm('Have you independently verified this person and their assigned branches?\n\n' + details +
+      '\n\nApprove login and dashboard access for these branches? This does not grant attendance marking.')) return;
+    void savePortal('approve-staff-login', {
+      id: person.id, email: person.email, role: person.role, branches, verified: true,
+    }, () => alert('Staff access approved. They can now use staff sign-in.'));
+  };
+
 
   const handleLogoutClick = () => {
     setShowLogoutConfirm(true);
@@ -1256,13 +1270,15 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                           {new Date(incharge.created_at).toLocaleDateString()}
                         </td>
                         <td className="px-6 py-6 text-right">
-                          <button 
-                            onClick={() => handleDeleteIncharge(incharge.id, incharge.email)}
-                            className="p-2 text-slate-400 hover:text-red-600 transition-colors"
-                            title="Delete Incharge"
-                          >
-                            <Trash2 className="w-5 h-5" />
-                          </button>
+                          {incharge.login_approved ? (
+                            <span className="font-semibold text-emerald-700">Login approved</span>
+                          ) : (
+                            <button type="button" onClick={() => approveStaffLogin(incharge)}
+                              disabled={Boolean(isUpdating)}
+                              className="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                              {isUpdating === incharge.id ? 'Saving…' : 'Approve login'}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))

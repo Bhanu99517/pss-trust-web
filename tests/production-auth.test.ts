@@ -54,3 +54,23 @@ r=await invoke({action:'session'},sessionCookie);assert.equal(r.status,200);asse
 const before=calls.length;r=await invoke({action:'session'},sessionCookie,'https://not-the-site.example');assert.equal(r.status,403);assert.equal(calls.length,before);
 process.env.VERCEL_ENV='preview';r=await invoke({action:'session'},sessionCookie);assert.equal(r.status,503);assert.equal(calls.length,before);
 console.log('PASS: mocked staff password -> email OTP -> verified session, no legacy flags; cross-origin and preview rejected.');
+
+// Regression for the production 503. Anonymous pages must load without
+// keys, but no valid cookie may be accepted when the RPC is unreachable.
+process.env.VERCEL_ENV='production';
+for (const key of ['SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KEY','SUPABASE_SECRET_KEY','SUPABASE_PUBLISHABLE_KEY','VITE_SUPABASE_PUBLISHABLE_KEY']) delete process.env[key];
+r=await invoke({action:'session'});
+assert.equal(r.status,200);assert.equal(r.output.authenticated,false);assert.equal(r.output.staffConfigured,false);
+r=await invoke({action:'logout'});assert.equal(r.status,200);assert.equal((r.headers['set-cookie'] as string[]).length,2);
+r=await invoke({action:'session'},sessionCookie);assert.equal(r.status,503);assert.equal(r.output.authenticated,undefined);
+r=await invoke({action:'logout'},sessionCookie);assert.equal(r.status,503);assert.equal((r.headers['set-cookie'] as string[]).length,2);
+assert.equal(calls.length,before);
+process.env.SUPABASE_SERVICE_ROLE_KEY='sb_publishable_not_a_server_key';
+r=await invoke({action:'session'},sessionCookie);assert.equal(r.status,503);assert.equal(calls.length,before);
+process.env.SUPABASE_SECRET_KEY='  "sb_secret_mock_key"  ';
+r=await invoke({action:'session'},sessionCookie);assert.equal(r.status,200);assert.equal(r.output.authenticated,true);
+r=await invoke({action:'session'});assert.equal(r.output.staffConfigured,false);assert.equal(r.output.studentConfigured,true);
+process.env.SUPABASE_PUBLISHABLE_KEY='sb_publishable_mock_key\n';
+r=await invoke({action:'session'});assert.equal(r.output.staffConfigured,true);
+assert.ok(!JSON.stringify(r.output).includes('mock_key'));
+console.log('PASS: anonymous session, logout, failed revocation, server key isolation and key aliases.');
