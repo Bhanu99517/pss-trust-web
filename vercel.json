@@ -54,8 +54,84 @@
   ],
   "rewrites": [
     {
+      "source": "/api/auth",
+      "destination": "/api/otp"
+    },
+    {
+      "source": "/api/send-login-otp",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/verify-login-otp",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/send-signup-otp",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/verify-signup-otp",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/get-signup-code",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/generate-signup-code",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/application-otp",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/create-incharge",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/delete-incharge",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/register-student",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/send-student-id",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/branches",
+      "destination": "/api/retired"
+    },
+    {
       "source": "/api/branches/:id",
-      "destination": "/api/branches/index"
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/send-application-otp",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/verify-application-otp",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/verify-student",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/notify-approval",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/students",
+      "destination": "/api/retired"
+    },
+    {
+      "source": "/api/fee-applications",
+      "destination": "/api/retired"
     }
   ],
   "headers": [

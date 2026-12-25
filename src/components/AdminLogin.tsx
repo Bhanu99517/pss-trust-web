@@ -1,7 +1,12 @@
-import React, { useState } from 'react';
+/**
+ * PSS Trust — secure staff sign-in (AdminLogin.tsx).
+ * STAGED CUTOVER: deploy together with the new AdminOtp.tsx, App.tsx,
+ * protected data APIs and both database migrations after staging validation.
+ * Does not create a Supabase browser session or grant dashboard access.
+ */
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, Loader2 } from 'lucide-react';
-import { supabase } from '../supabaseClient';
 import { useNavigate } from 'react-router-dom';
 
 const PSS_LOGO = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/a84f56a0-4104-45b1-8c19-e9d129a3f77f.jpg";
@@ -10,45 +15,148 @@ interface AdminLoginProps {
   onBack: () => void;
 }
 
+interface LoginChallenge {
+  success: true;
+  otpRequired: true;
+  expiresAt: number;
+  pendingExpiresAt: number;
+  resendAfterSeconds: number;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isChallenge(value: unknown): value is LoginChallenge {
+  if (!isRecord(value)) return false;
+  return value.success === true &&
+    value.otpRequired === true &&
+    typeof value.expiresAt === 'number' && Number.isSafeInteger(value.expiresAt) &&
+    typeof value.pendingExpiresAt === 'number' && Number.isSafeInteger(value.pendingExpiresAt) &&
+    value.expiresAt > 0 && value.pendingExpiresAt >= value.expiresAt &&
+    typeof value.resendAfterSeconds === 'number' &&
+    Number.isInteger(value.resendAfterSeconds) &&
+    value.resendAfterSeconds >= 0 && value.resendAfterSeconds <= 60;
+}
+
+function loginError(status: number): string {
+  switch (status) {
+    case 400:
+    case 413:
+      return 'Enter a valid email address and password.';
+    case 401:
+    case 403:
+      return 'Unable to sign in with these credentials.';
+    case 429:
+      return 'Too many requests. Please wait before trying again.';
+    default:
+      return 'Sign-in is temporarily unavailable. Please try again later or contact PSS Trust.';
+  }
+}
+
 export default function AdminLogin({ onBack }: AdminLoginProps) {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const inFlight = useRef(false);
+  const activeRequest = useRef<AbortController | null>(null);
 
-  const handleLogin = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  useEffect(() => {
+    // Remove the single obsolete key used by the previous OTP page.
+    // Do not clear unrelated browser state or retain another copy of it.
+    try {
+      sessionStorage.removeItem('_tmp_pwd');
+    } catch {
+      // Web Storage may be unavailable; new sign-in never depends on it.
+    }
+    return () => {
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+    };
+  }, []);
+
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (inFlight.current) return;
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || normalizedEmail.length > 254 || !password ||
+        new TextEncoder().encode(password).byteLength > 4096) {
+      setError('Enter a valid email address and password.');
+      return;
+    }
+
+    inFlight.current = true;
     setError('');
     setIsLoading(true);
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    // Timeout is for the UI only; the server can still complete a request.
+    const timeout = window.setTimeout(() => controller.abort(), 30000);
+    let navigating = false;
 
     try {
-      // Step 1: Verify credentials
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email,
+      // The server verifies the password, starts an OTP challenge, and
+      // sets its opaque pending-login cookie. The client never reads it.
+      const body = JSON.stringify({
+        action: 'start-login',
+        email: normalizedEmail,
         password,
       });
+      setPassword('');
 
-      if (signInError) {
-        setError('Invalid email or password. Please try again.');
-        setIsLoading(false);
+      const response = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+        signal: controller.signal,
+        body,
+      });
+
+      if (activeRequest.current !== controller) return;
+      if (!response.ok) {
+        setError(loginError(response.status));
         return;
       }
 
-      // Step 2: Store password for later re-auth
-      sessionStorage.setItem('_tmp_pwd', password);
-      
-      // Step 3: Navigate immediately to OTP page
-      // We pass triggerOtp: true so the OTP page knows to send the code
-      navigate('/admin-otp', { 
-        state: { email, triggerOtp: true },
-        replace: true
+      const data: unknown = await response.json();
+      if (activeRequest.current !== controller) return;
+      if (!isChallenge(data)) {
+        setError('Unable to start verification. Please try again.');
+        return;
+      }
+
+      // This navigation state is informational only, never authorization.
+      // The updated AdminOtp.tsx must use the cookie-backed /api/auth
+      // challenge, NOT a stored password or a second OTP-send request.
+      navigate('/admin-otp', {
+        replace: true,
+        state: {
+          expiresAt: data.expiresAt,
+          pendingExpiresAt: data.pendingExpiresAt,
+          resendAfterSeconds: data.resendAfterSeconds,
+        },
       });
-    } catch (err) {
-      console.error('Login error:', err);
-      setError('An unexpected error occurred.');
+      navigating = true;
+    } catch {
+      if (activeRequest.current === controller) {
+        setError(controller.signal.aborted
+          ? 'The request timed out. Please try again in a moment.'
+          : 'Unable to reach the sign-in service. Please try again.');
+      }
     } finally {
-      setIsLoading(false);
+      window.clearTimeout(timeout);
+      if (activeRequest.current === controller) {
+        activeRequest.current = null;
+        if (!navigating) {
+          inFlight.current = false;
+          setIsLoading(false);
+        }
+      }
     }
   };
 
@@ -63,8 +171,10 @@ export default function AdminLogin({ onBack }: AdminLoginProps) {
           </div>
         </div>
         <button
+          type="button"
           onClick={onBack}
-          className="flex items-center gap-2 text-slate-600 hover:text-slate-900 font-medium transition-colors"
+          disabled={isLoading}
+          className="flex items-center gap-2 text-slate-600 hover:text-slate-900 font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to Home</span>
@@ -83,11 +193,18 @@ export default function AdminLogin({ onBack }: AdminLoginProps) {
             <p className="text-slate-500">Chairman & Incharge Portal</p>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-6">
+          <form onSubmit={handleLogin} className="space-y-6" aria-busy={isLoading}>
             <div className="space-y-2">
-              <label className="text-sm font-bold text-slate-700">Email</label>
+              <label htmlFor="admin-email" className="text-sm font-bold text-slate-700">Email</label>
               <input
+                id="admin-email"
+                name="email"
                 type="email"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={254}
+                disabled={isLoading}
                 placeholder="Enter your email"
                 required
                 className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 focus:ring-2 focus:ring-slate-200 outline-none transition-all"
@@ -97,9 +214,14 @@ export default function AdminLogin({ onBack }: AdminLoginProps) {
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-bold text-slate-700">Password</label>
+              <label htmlFor="admin-password" className="text-sm font-bold text-slate-700">Password</label>
               <input
+                id="admin-password"
+                name="password"
                 type="password"
+                autoComplete="current-password"
+                maxLength={4096}
+                disabled={isLoading}
                 placeholder="Enter your password"
                 required
                 className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 focus:ring-2 focus:ring-slate-200 outline-none transition-all"
@@ -109,7 +231,7 @@ export default function AdminLogin({ onBack }: AdminLoginProps) {
             </div>
 
             {error && (
-              <p className="text-red-500 text-sm font-medium text-center">{error}</p>
+              <p role="alert" className="text-red-600 text-sm font-medium text-center">{error}</p>
             )}
 
             <button
@@ -120,7 +242,7 @@ export default function AdminLogin({ onBack }: AdminLoginProps) {
               {isLoading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Checking credentials...
+                  Starting verification...
                 </>
               ) : (
                 'Continue'

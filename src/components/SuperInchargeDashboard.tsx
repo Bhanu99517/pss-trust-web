@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
-import { supabase } from '../supabaseClient';
+import { readDashboard, pausedAction } from '../lib/dashboardRead';
 import { 
   Home,
   LogOut, 
@@ -33,7 +33,8 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import { exportJsonToExcel, exportMultiSheetExcel } from '../utils/exportToExcel';
-import FaceRegistration from './FaceRegistration';
+// Biometric mutation is deliberately not mounted during read recovery.
+const FaceRegistration = (_props: any) => <p>Face enrollment is paused during data recovery.</p>;
 
 const PSS_LOGO = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/a84f56a0-4104-45b1-8c19-e9d129a3f77f.jpg";
 
@@ -111,11 +112,11 @@ interface SuperInchargeDashboardProps {
 
 export default function SuperInchargeDashboard({ onLogout, onChangePassword }: SuperInchargeDashboardProps) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [filter, setFilter] = useState('Logged In');
+  const [filter, setFilter] = useState('All');
   const [branchFilter, setBranchFilter] = useState('All');
   const [classFilter, setClassFilter] = useState('All');
   const [yearFilter, setYearFilter] = useState('All');
-  const [appFilter, setAppFilter] = useState('pending_super');
+  const [appFilter, setAppFilter] = useState('All');
   const [activeTab, setActiveTab] = useState<'students' | 'applications'>('applications');
   const [applications, setApplications] = useState<FeeApplication[]>([]);
   const [studentsList, setStudentsList] = useState<Student[]>([]);
@@ -169,226 +170,40 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
   const [assignedBranches, setAssignedBranches] = useState<string[]>([]);
   const [allBranches, setAllBranches] = useState<string[]>([]);
 
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [recoveryLoading, setRecoveryLoading] = useState(true);
+  const [recoveryReload, setRecoveryReload] = useState(0);
   useEffect(() => {
-    fetchInitialData();
-  }, []);
+    const controller = new AbortController();
+    let active = true;
+    setRecoveryLoading(true);setRecoveryError(null);
+    setIsLoading(true);setStudentsList([]); setApplications([]);setAssignedBranches([]);setAllBranches([]);setSelectedStudent(null);setSelectedApp(null);
+    const timer=window.setTimeout(()=>controller.abort(),20000);
+    readDashboard('super_incharge',controller.signal).then(d=>{
+      if(!active)return;
+      setStudentsList(d.students); setApplications(d.applications);setAssignedBranches(d.branchNames);setAllBranches(d.branchNames);
+    }).catch(e=>{
+      if(active)setRecoveryError(e instanceof Error && e.name!=='AbortError'?e.message:'Data request timed out. Please retry.');
+    }).finally(()=>{
+      window.clearTimeout(timer);
+      if(active){setRecoveryLoading(false);setIsLoading(false);}
+    });
+    return ()=>{active=false;controller.abort();window.clearTimeout(timer);};
+  },[recoveryReload]);
 
-  const fetchInitialData = async () => {
-    setIsLoading(true);
-    try {
-      const [{ data: authData }, bResp] = await Promise.all([
-        supabase.auth.getUser(),
-        fetch('/api/branches')
-      ]);
+  const fetchInitialData = async () => { setRecoveryReload(v=>v+1); };
 
-      const bData = await bResp.json();
-      if (bData.success && bData.branches) {
-        setAllBranches(bData.branches.map((b: any) => b.name));
-      }
+  const fetchData = async (branches: string[]) => { setRecoveryReload(v=>v+1); };
 
-      let branches: string[] = [];
-      const user = authData.user;
-      if (user) {
-        const { data: inchargeData } = await supabase
-          .from('incharges')
-          .select('branch')
-          .eq('id', user.id)
-          .single();
-        
-        if (inchargeData?.branch) {
-          branches = inchargeData.branch.split(',').map((b: string) => b.trim());
-          setAssignedBranches(branches);
-        }
-      }
-      await fetchData(branches);
-    } catch (error) {
-      console.error('Error fetching initial data:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const fetchStudents = async (branches: string[]) => { setRecoveryReload(v=>v+1); };
 
-  const fetchData = async (branches: string[]) => {
-    setIsLoading(true);
-    try {
-      await Promise.all([
-        fetchStudents(branches),
-        fetchApplications(branches)
-      ]);
-    } catch (error) {
-      console.error('Error fetching data:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const handleUpdateStudent = async (e: React.FormEvent) => { e.preventDefault(); pausedAction(); };
 
-  const fetchStudents = async (branches: string[]) => {
-    try {
-      let query = supabase
-        .from('students')
-        .select('*');
-      
-      if (branches.length > 0) {
-        query = query.in('trust_branch', branches);
-      }
+  const handleDeleteStudent = async (id: string) => { pausedAction(); };
 
-      const { data, error } = await query.order('created_at', { ascending: false });
+  const fetchApplications = async (branches: string[]) => { setRecoveryReload(v=>v+1); };
 
-      if (error) throw error;
-      setStudentsList(data || []);
-    } catch (error) {
-      console.error('Failed to fetch students:', error);
-    }
-  };
-
-  const handleUpdateStudent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingStudent) return;
-
-    const is10thClass = (editingStudent.class_standard || '').toLowerCase().trim() === '10th' || (editingStudent.course_type || '').toLowerCase().trim() === '10th';
-
-    if (!is10thClass) {
-      if (!editingStudent.mobile_number || !editingStudent.mobile_number.trim()) {
-        alert('Student Mobile Number is mandatory for classes/courses other than 10th Class.');
-        return;
-      }
-      if (!editingStudent.email || !editingStudent.email.trim()) {
-        alert('Student Email Address is mandatory for classes/courses other than 10th Class.');
-        return;
-      }
-    }
-
-    setIsUpdating(editingStudent.id);
-    try {
-      const { error } = await supabase
-        .from('students')
-        .update({
-          full_name: editingStudent.full_name,
-          father_name: editingStudent.father_name,
-          mother_name: editingStudent.mother_name,
-          father_mobile: editingStudent.father_mobile,
-          mother_mobile: editingStudent.mother_mobile,
-          dob: editingStudent.dob,
-          gender: editingStudent.gender,
-          cast: editingStudent.cast || null,
-          email: editingStudent.email?.trim() || null,
-          mobile_number: editingStudent.mobile_number?.trim() || null,
-          address: editingStudent.address,
-          trust_branch: editingStudent.trust_branch,
-          ssc_school: editingStudent.ssc_school,
-          ssc_board: editingStudent.ssc_board,
-          ssc_year: editingStudent.ssc_year,
-          ssc_percentage: editingStudent.ssc_percentage,
-          course_type: editingStudent.course_type,
-          class_standard: editingStudent.class_standard,
-          college_name: editingStudent.college_name,
-          branch: editingStudent.branch,
-          year_of_joining: editingStudent.year_of_joining,
-          pin_number: editingStudent.pin_number,
-          diploma_percentage: editingStudent.diploma_percentage,
-          btech_college: editingStudent.btech_college,
-          btech_year: editingStudent.btech_year,
-          btech_branch: editingStudent.btech_branch,
-          btech_pin: editingStudent.btech_pin,
-          university_name: editingStudent.university_name,
-          status: editingStudent.status
-        })
-        .eq('id', editingStudent.id);
-
-      if (error) throw error;
-
-      setStudentsList(prev => prev.map(s => s.id === editingStudent.id ? editingStudent : s));
-      setSelectedStudent(editingStudent);
-      setEditingStudent(null);
-      alert('Student updated successfully!');
-    } catch (error: any) {
-      console.error('Update student error:', error);
-      alert('Error updating student: ' + error.message);
-    } finally {
-      setIsUpdating(null);
-    }
-  };
-
-  const handleDeleteStudent = async (id: string) => {
-    try {
-      const { error } = await supabase
-        .from('students')
-        .delete()
-        .eq('id', id);
-
-      if (error) throw error;
-
-      setStudentsList(prev => prev.filter(s => s.id !== id));
-      alert('Student deleted successfully!');
-    } catch (error: any) {
-      console.error('Delete student error:', error);
-      alert('Error deleting student: ' + error.message);
-    }
-  };
-
-  const fetchApplications = async (branches: string[]) => {
-    try {
-      let query = supabase
-        .from('applications')
-        .select('*, students!applications_student_id_fkey(trust_attendance_percentage, father_mobile, mother_mobile)');
-      
-      if (branches.length > 0) {
-        query = query.in('trust_branch', branches);
-      }
-
-      const { data, error } = await query.order('created_at', { ascending: false });
-
-      if (error) {
-        // Fallback without join
-        let q2 = supabase.from('applications').select('*');
-        if (branches.length > 0) q2 = q2.in('trust_branch', branches);
-        const { data: fallback, error: e2 } = await q2.order('created_at', { ascending: false });
-        if (e2) throw e2;
-        setApplications(fallback || []);
-        return;
-      }
-
-      const enriched = (data || []).map((app: any) => ({
-        ...app,
-        live_trust_attendance: app.students?.trust_attendance_percentage ?? null,
-        father_mobile: app.students?.father_mobile ?? null,
-        mother_mobile: app.students?.mother_mobile ?? null,
-      }));
-      setApplications(enriched);
-    } catch (error) {
-      console.error('Failed to fetch applications:', error);
-    }
-  };
-
-  const handleUpdateStatus = async (id: string, status: 'approved' | 'rejected') => {
-    setIsUpdating(id);
-    try {
-      // If super incharge approves, it goes to chairman
-      const newStatus = status === 'approved' ? 'pending_chairman' : 'rejected';
-      
-      const updateData: any = { status: newStatus };
-      if (status === 'approved') {
-        updateData.super_incharge_comment = approvalComment;
-      }
-      
-      const { error } = await supabase
-        .from('applications')
-        .update(updateData)
-        .eq('id', id);
-
-      if (error) throw error;
-
-      setApplications(prev => prev.map(app => app.id === id ? { ...app, status: newStatus, super_incharge_comment: approvalComment } : app));
-      alert(status === 'approved' ? 'Application approved and forwarded to Chairman!' : 'Application rejected!');
-      setShowApprovalModal(false);
-      setApprovalComment('');
-    } catch (error: any) {
-      console.error('Update status error:', error);
-      alert('Error updating status: ' + error.message);
-    } finally {
-      setIsUpdating(null);
-    }
-  };
+  const handleUpdateStatus = async (id: string, status: 'approved' | 'rejected') => { pausedAction(); };
 
   const filteredStudents = studentsList.filter(s => {
     const searchLower = searchTerm.toLowerCase();
@@ -577,6 +392,15 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
     );
   }
 
+  if (recoveryLoading || recoveryError) return (
+    <main className="min-h-screen bg-slate-50 grid place-items-center p-6">
+      <section className="max-w-md rounded-3xl p-8 bg-white shadow border space-y-4">
+        <h1 className="text-xl font-bold">PSS Trust Dashboard</h1>
+        <p role={recoveryError?'alert':'status'} className={recoveryError?'text-red-700':'text-slate-600'}>{recoveryError || 'Loading authorized records…'}</p>
+        <div className="flex flex-wrap gap-3"><button disabled={recoveryLoading} className="bg-slate-900 text-white rounded-xl px-4 py-2 disabled:opacity-50" onClick={()=>setRecoveryReload(v=>v+1)}>Retry</button><button className="border rounded-xl px-4 py-2" onClick={onLogout}>Sign out</button></div>
+      </section>
+    </main>
+  );
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
       {/* Dashboard Header */}
@@ -610,6 +434,20 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
       </header>
 
       <main className="max-w-7xl mx-auto p-4 lg:p-8 space-y-8">
+        <section aria-live="polite" className="rounded-2xl border border-slate-200 bg-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-slate-900">Secure data recovery — read only</p>
+            <p className="text-xs text-slate-600">Existing records are preserved. Profile edits, signup codes, approvals, documents and face enrollment remain paused.</p>
+            {recoveryLoading && <p className="text-sm font-medium text-slate-600">Loading authorized records…</p>}
+            {recoveryError && <p role="alert" className="text-sm font-bold text-red-700">{recoveryError}</p>}
+          </div>
+          <div className="flex flex-wrap gap-3 items-center">
+            <Link to="/student-attendance" className="text-sm font-bold underline">Attendance history</Link>
+            <Link to="/daily-attendance" className="text-sm font-bold underline">Daily attendance</Link>
+            <button disabled={recoveryLoading} onClick={()=>setRecoveryReload(v=>v+1)} className="rounded-xl bg-slate-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-50">Refresh</button>
+          </div>
+        </section>
+
         {/* Stats Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-4">
@@ -883,7 +721,7 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
                               <button 
                                 onClick={() => {
                                   setSelectedApp(app);
-                                  setShowApprovalModal(true);
+                                  pausedAction();
                                 }}
                                 disabled={isUpdating === app.id}
                                 className="p-2 text-slate-400 hover:text-emerald-600 transition-colors disabled:opacity-50"
@@ -989,14 +827,14 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
                             <Eye className="w-5 h-5" />
                           </button>
                           <button 
-                            onClick={() => setEditingStudent(student)}
+                            onClick={() => pausedAction()}
                             className="p-2 text-slate-400 hover:text-emerald-600 transition-colors"
                             title="Edit Student"
                           >
                             <Pencil className="w-5 h-5" />
                           </button>
                           <button 
-                            onClick={() => setStudentToDelete(student.id)}
+                            onClick={() => pausedAction()}
                             className="p-2 text-slate-400 hover:text-red-600 transition-colors"
                             title="Delete Student"
                           >
@@ -1235,7 +1073,7 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
                     Reject
                   </button>
                   <button 
-                    onClick={() => setShowApprovalModal(true)}
+                    onClick={() => pausedAction()}
                     className="px-8 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg shadow-slate-200"
                   >
                     Approve & Forward
@@ -1613,7 +1451,7 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
                     </h3>
                     <button
                       type="button"
-                      onClick={() => setShowRecapture(true)}
+                      onClick={() => pausedAction()}
                       className="flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200 transition-all text-xs font-bold"
                     >
                       <Camera className="w-4 h-4" />

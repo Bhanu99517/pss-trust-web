@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import handler from '../api/dashboard';
+const origin='https://pss-trust.vercel.app';
+Object.assign(process.env,{VERCEL:'1',VERCEL_ENV:'production',PSS_DEPLOYMENT_TARGET:'production',PSS_FACE_APP_ORIGIN:origin,
+ PSS_AUTH_ENABLED:'true',PSS_DASHBOARD_READ_ENABLED:'true',SUPABASE_URL:'https://cnhdlvvuoebmshnxmyvg.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'sb_secret_mock_key'});
+const mockToken=Buffer.alloc(32,7).toString('base64url');
+let called=0; let reply: any={ok:false,code:'no-branch-grant'};
+globalThis.fetch=async(input:any,init:any)=>{
+ called++;
+ assert.match(String(input),/\/rest\/v1\/rpc\/pss_dashboard_recovery$/);
+ const p=JSON.parse(init.body);
+ assert.equal(p.p_session_hash,createHash('sha256').update(mockToken).digest('hex'));
+ assert.equal(p.p_action,'dashboard');
+ return new Response(JSON.stringify(reply),{status:200,headers:{'Content-Type':'application/json'}});
+};
+async function request(overrides:any={}) {
+ let status=0;let output:any;const headers:any={};
+ const req:any={method:'POST',headers:{origin,host:'pss-trust.vercel.app','content-type':'application/json','sec-fetch-site':'same-origin'},body:{action:'dashboard'},...overrides};
+ const res:any={setHeader:(k:string,v:any)=>headers[k]=v,status:(v:number)=>{status=v;return res},json:(v:any)=>{output=v;}};
+ await handler(req,res);
+ assert.equal(headers['Cache-Control'],'private, no-store, max-age=0');
+ return {status,output};
+}
+let r=await request();assert.equal(r.status,401);assert.equal(called,0);
+r=await request({method:'GET'});assert.equal(r.status,405);assert.equal(called,0);
+const signed={origin,host:'pss-trust.vercel.app','content-type':'application/json','sec-fetch-site':'same-origin',cookie:'__Host-pss-session='+mockToken};
+r=await request({headers:{...signed,origin:'https://example.invalid'}});assert.equal(r.status,403);assert.equal(called,0);
+r=await request({headers:signed,body:{action:'dashboard',branch:'all'}});assert.equal(r.status,400);assert.equal(called,0);
+r=await request({headers:{...signed,cookie:signed.cookie+'; '+signed.cookie}});assert.equal(r.status,401);assert.equal(called,0);
+process.env.VERCEL_ENV='preview';
+r=await request({headers:signed});assert.equal(r.status,503);assert.equal(called,0);
+process.env.VERCEL_ENV='production';
+r=await request({headers:signed});assert.equal(r.status,403);assert.equal(called,1);
+reply={ok:true,role:'chairman',branchNames:['BHEL'],todayDate:'2026-12-25',students:[],applications:[],attendance:[],notices:[],branches:[],incharges:[]};
+r=await request({headers:signed});assert.equal(r.status,200);assert.equal(r.output.success,true);assert.equal(called,2);
+console.log('PASS: origin, method, cookie, body, production pin, denial and success response (mocked database).');

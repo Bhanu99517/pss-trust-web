@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
-import { supabase } from '../supabaseClient';
+import { readDashboard, pausedAction } from '../lib/dashboardRead';
 import { 
   Home,
   LogOut, 
@@ -35,7 +35,8 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import { exportJsonToExcel, exportMultiSheetExcel } from '../utils/exportToExcel';
-import FaceRegistration from './FaceRegistration';
+// Biometric mutation is deliberately not mounted during read recovery.
+const FaceRegistration = (_props: any) => <p>Face enrollment is paused during data recovery.</p>;
 
 const PSS_LOGO = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/a84f56a0-4104-45b1-8c19-e9d129a3f77f.jpg";
 
@@ -130,11 +131,11 @@ interface ChairmanDashboardProps {
 
 export default function ChairmanDashboard({ students, onLogout, onChangePassword }: ChairmanDashboardProps) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [filter, setFilter] = useState('Logged In');
+  const [filter, setFilter] = useState('All');
   const [branchFilter, setBranchFilter] = useState('All');
   const [classFilter, setClassFilter] = useState('All');
   const [yearFilter, setYearFilter] = useState('All');
-  const [appFilter, setAppFilter] = useState('pending_chairman');
+  const [appFilter, setAppFilter] = useState('All');
   const [activeTab, setActiveTab] = useState<'students' | 'applications' | 'attendance' | 'incharges' | 'notices' | 'signup-code' | 'branches'>('students');
   const [signupCode, setSignupCode] = useState<{ code: string | null, expiresAt: string | null }>({ code: null, expiresAt: null });
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
@@ -202,294 +203,52 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
 
   const [isLoadingBranches, setIsLoadingBranches] = useState(true);
 
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [recoveryLoading, setRecoveryLoading] = useState(true);
+  const [recoveryReload, setRecoveryReload] = useState(0);
   useEffect(() => {
-    fetchStudents();
-    fetchApplications();
-    fetchAttendanceLogs();
-    fetchIncharges();
-    fetchNotices();
-    fetchSignupCode();
-    fetchBranches();
-  }, []);
+    const controller = new AbortController();
+    let active = true;
+    setRecoveryLoading(true);setRecoveryError(null);
+    setIsLoadingBranches(true);setStudentsList([]); setApplications([]);setAttendanceLogs([]);setIncharges([]);setNotices([]);setBranchesList([]);setSelectedStudent(null);setSelectedApp(null);
+    const timer=window.setTimeout(()=>controller.abort(),20000);
+    readDashboard('chairman',controller.signal).then(d=>{
+      if(!active)return;
+      setStudentsList(d.students); setApplications(d.applications);setAttendanceLogs(d.attendance);setIncharges(d.incharges);setNotices(d.notices);setBranchesList(d.branches);
+    }).catch(e=>{
+      if(active)setRecoveryError(e instanceof Error && e.name!=='AbortError'?e.message:'Data request timed out. Please retry.');
+    }).finally(()=>{
+      window.clearTimeout(timer);
+      if(active){setRecoveryLoading(false);setIsLoadingBranches(false);}
+    });
+    return ()=>{active=false;controller.abort();window.clearTimeout(timer);};
+  },[recoveryReload]);
 
-  const fetchBranches = async () => {
-    setIsLoadingBranches(true);
-    try {
-      const response = await fetch('/api/branches');
-      const data = await response.json();
-      if (data.success) {
-        setBranchesList(data.branches || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch branches:', error);
-    } finally {
-      setIsLoadingBranches(false);
-    }
-  };
+  const fetchBranches = async () => { setRecoveryReload(v=>v+1); };
 
-  const handleAddBranch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newBranchData.name.trim()) return;
-    setIsUpdating('adding-branch');
-    try {
-      const response = await fetch('/api/branches', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          name: newBranchData.name,
-          latitude: newBranchData.latitude ? parseFloat(newBranchData.latitude) : null,
-          longitude: newBranchData.longitude ? parseFloat(newBranchData.longitude) : null,
-          radius: newBranchData.radius ? parseFloat(newBranchData.radius) : 100
-        }),
-      });
-      const data = await response.json();
-      if (data.success) {
-        setBranchesList(prev => [...prev, data.branch].sort((a, b) => a.name.localeCompare(b.name)));
-        setNewBranchData({ name: '', latitude: '', longitude: '', radius: '100' });
-        setIsAddingBranch(false);
-        alert('Branch added successfully!');
-      } else {
-        throw new Error(data.error);
-      }
-    } catch (error: any) {
-      alert('Error adding branch: ' + error.message);
-    } finally {
-      setIsUpdating(null);
-    }
-  };
+  const handleAddBranch = async (e: React.FormEvent) => { e.preventDefault(); pausedAction(); };
 
-  const handleUpdateBranch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingBranch || !editingBranch.name.trim()) return;
-    setIsUpdating('updating-branch');
-    try {
-      const response = await fetch(`/api/branches/${editingBranch.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          name: editingBranch.name,
-          latitude: editingBranch.latitude,
-          longitude: editingBranch.longitude,
-          radius: editingBranch.radius
-        }),
-      });
-      const data = await response.json();
-      if (data.success) {
-        setBranchesList(prev => prev.map(b => b.id === data.branch.id ? data.branch : b));
-        setEditingBranch(null);
-        alert('Branch updated successfully!');
-      } else {
-        throw new Error(data.error);
-      }
-    } catch (error: any) {
-      alert('Error updating branch: ' + error.message);
-    } finally {
-      setIsUpdating(null);
-    }
-  };
+  const handleUpdateBranch = async (e: React.FormEvent) => { e.preventDefault(); pausedAction(); };
 
-  const handleDeleteBranch = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete branch "${name}"? This might affect students and incharges assigned to this branch.`)) return;
-    try {
-      const response = await fetch(`/api/branches/${id}`, { method: 'DELETE' });
-      const data = await response.json();
-      if (data.success) {
-        setBranchesList(prev => prev.filter(b => b.id !== id));
-        alert('Branch deleted successfully!');
-      } else {
-        throw new Error(data.error);
-      }
-    } catch (error: any) {
-      alert('Error deleting branch: ' + error.message);
-    }
-  };
+  const handleDeleteBranch = async (id: string, name: string) => { pausedAction(); };
 
-  const fetchSignupCode = async () => {
-    try {
-      const response = await fetch('/api/get-signup-code');
-      const data = await response.json();
-      if (data.success) {
-        setSignupCode({ code: data.code, expiresAt: data.expiresAt });
-      }
-    } catch (error) {
-      console.error('Failed to fetch signup code:', error);
-    }
-  };
+  const fetchSignupCode = async () => { setRecoveryReload(v=>v+1); };
 
-  const handleGenerateCode = async () => {
-    setIsGeneratingCode(true);
-    try {
-      const response = await fetch('/api/generate-signup-code', { method: 'POST' });
-      const data = await response.json();
-      if (data.success) {
-        setSignupCode({ code: data.code, expiresAt: data.expiresAt });
-        alert('New signup code generated successfully!');
-      } else {
-        throw new Error(data.error);
-      }
-    } catch (error: any) {
-      alert('Error generating code: ' + error.message);
-    } finally {
-      setIsGeneratingCode(null);
-    }
-  };
+  const handleGenerateCode = async () => { pausedAction(); };
 
-  const fetchNotices = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('notices')
-        .select('*')
-        .order('created_at', { ascending: false });
+  const fetchNotices = async () => { setRecoveryReload(v=>v+1); };
 
-      if (error) throw error;
-      setNotices(data || []);
-    } catch (error) {
-      console.error('Failed to fetch notices:', error);
-    }
-  };
+  const fetchIncharges = async () => { setRecoveryReload(v=>v+1); };
 
-  const fetchIncharges = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('incharges')
-        .select('*')
-        .order('created_at', { ascending: false });
+  const handleAddIncharge = async (e: React.FormEvent) => { e.preventDefault(); pausedAction(); };
 
-      if (error) throw error;
-      setIncharges(data || []);
-    } catch (error) {
-      console.error('Failed to fetch incharges:', error);
-    }
-  };
+  const handleAddNotice = async (e: React.FormEvent) => { e.preventDefault(); pausedAction(); };
 
-  const handleAddIncharge = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsUpdating('adding-incharge');
-    try {
-      const response = await fetch('/api/create-incharge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...newIncharge,
-          branch: newIncharge.branches.join(', '),
-          role: newIncharge.role || 'branch_incharge'
-        }),
-      });
+  const handleUpdateNotice = async (e: React.FormEvent) => { e.preventDefault(); pausedAction(); };
 
-      const data = await response.json();
-      if (!data.success) throw new Error(data.error || 'Failed to create incharge');
+  const handleDeleteNotice = async (id: string) => { pausedAction(); };
 
-      alert('Incharge account created successfully!');
-      setShowAddIncharge(false);
-      setNewIncharge({ email: '', fullName: '', branches: [], role: 'branch_incharge', password: '' });
-      fetchIncharges();
-    } catch (error: any) {
-      console.error('Add incharge error:', error);
-      alert('Error: ' + error.message);
-    } finally {
-      setIsUpdating(null);
-    }
-  };
-
-  const handleAddNotice = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newNotice.branches.length === 0) {
-      alert('Please select at least one branch.');
-      return;
-    }
-    setIsUpdating('adding-notice');
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      const { error } = await supabase
-        .from('notices')
-        .insert([{
-          title: newNotice.title,
-          content: newNotice.content,
-          branches: newNotice.branches,
-          created_by: user?.email
-        }]);
-
-      if (error) throw error;
-
-      alert('Notice added successfully!');
-      setShowAddNotice(false);
-      setNewNotice({ title: '', content: '', branches: [] });
-      fetchNotices();
-    } catch (error: any) {
-      console.error('Add notice error:', error);
-      alert('Error adding notice: ' + error.message);
-    } finally {
-      setIsUpdating(null);
-    }
-  };
-
-  const handleUpdateNotice = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingNotice) return;
-    if (editingNotice.branches.length === 0) {
-      alert('Please select at least one branch.');
-      return;
-    }
-    setIsUpdating('updating-notice');
-    try {
-      const { error } = await supabase
-        .from('notices')
-        .update({
-          title: editingNotice.title,
-          content: editingNotice.content,
-          branches: editingNotice.branches,
-        })
-        .eq('id', editingNotice.id);
-
-      if (error) throw error;
-
-      alert('Notice updated successfully!');
-      setNotices(prev => prev.map(n => n.id === editingNotice.id ? { ...n, ...editingNotice } : n));
-      setEditingNotice(null);
-      fetchNotices();
-    } catch (error: any) {
-      console.error('Update notice error:', error);
-      alert('Error updating notice: ' + error.message);
-    } finally {
-      setIsUpdating(null);
-    }
-  };
-
-  const handleDeleteNotice = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this notice?')) return;
-    try {
-      const { error } = await supabase
-        .from('notices')
-        .delete()
-        .eq('id', id);
-
-      if (error) throw error;
-      setNotices(prev => prev.filter(n => n.id !== id));
-    } catch (error: any) {
-      alert('Error deleting notice: ' + error.message);
-    }
-  };
-
-  const handleDeleteIncharge = async (id: string, email: string) => {
-    if (!window.confirm(`Are you sure you want to delete incharge ${email}?`)) return;
-
-    try {
-      const response = await fetch(`/api/delete-incharge`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, email }),
-      });
-
-      const data = await response.json();
-      if (!data.success) throw new Error(data.error || 'Failed to delete incharge');
-
-      setIncharges(prev => prev.filter(i => i.id !== id));
-      alert('Incharge deleted successfully!');
-    } catch (error: any) {
-      console.error('Delete incharge error:', error);
-      alert('Error: ' + error.message);
-    }
-  };
+  const handleDeleteIncharge = async (id: string, email: string) => { pausedAction(); };
 
   const handleLogoutClick = () => {
     setShowLogoutConfirm(true);
@@ -500,60 +259,11 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
     onLogout();
   };
 
-  const fetchStudents = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('students')
-        .select('*')
-        .order('created_at', { ascending: false });
+  const fetchStudents = async () => { setRecoveryReload(v=>v+1); };
 
-      if (error) throw error;
-      setStudentsList(data || []);
-    } catch (error) {
-      console.error('Failed to fetch students:', error);
-    }
-  };
+  const fetchAttendanceLogs = async () => { setRecoveryReload(v=>v+1); };
 
-  const fetchAttendanceLogs = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('attendance')
-        .select('*, students(full_name, trust_id, college_name)')
-        .gte('created_at', new Date().toISOString().split('T')[0])
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setAttendanceLogs(data || []);
-    } catch (error) {
-      console.error('Failed to fetch attendance logs:', error);
-    }
-  };
-
-  const fetchApplications = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('applications')
-        .select('*, students!applications_student_id_fkey(trust_attendance_percentage)')
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        // Fallback without join
-        const { data: fallback, error: e2 } = await supabase
-          .from('applications').select('*').order('created_at', { ascending: false });
-        if (e2) throw e2;
-        setApplications(fallback || []);
-        return;
-      }
-
-      const enriched = (data || []).map((app: any) => ({
-        ...app,
-        live_trust_attendance: app.students?.trust_attendance_percentage ?? null,
-      }));
-      setApplications(enriched);
-    } catch (error) {
-      console.error('Failed to fetch applications:', error);
-    }
-  };
+  const fetchApplications = async () => { setRecoveryReload(v=>v+1); };
 
   const filteredBranches = branchesList.filter(branch => 
     branch.name.toLowerCase().includes(searchTerm.toLowerCase())
@@ -565,135 +275,13 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
     return { studentsInBranch, inchargesInBranch };
   };
 
-  const fixLegacyUrls = async () => {
-    setIsFixing(true);
-    try {
-      const { data: apps, error: fetchError } = await supabase
-        .from('applications')
-        .select('id, file_url')
-        .is('file_url', null);
+  const fixLegacyUrls = async () => { pausedAction(); };
 
-      if (fetchError) throw fetchError;
-      alert(`Found ${apps?.length || 0} applications to fix.`);
-    } catch (error: any) {
-      console.error('Fix URLs error:', error);
-      alert('Error fixing URLs: ' + error.message);
-    } finally {
-      setIsFixing(false);
-    }
-  };
+  const handleUpdateStatus = async (id: string, status: 'approved' | 'rejected') => { pausedAction(); };
 
-  const handleUpdateStatus = async (id: string, status: 'approved' | 'rejected') => {
-    setIsUpdating(id);
-    try {
-      const updateData: any = { status };
-      if (status === 'approved') {
-        updateData.chairman_comment = approvalComment;
-      }
+  const handleUpdateStudent = async (e: React.FormEvent) => { e.preventDefault(); pausedAction(); };
 
-      const { error } = await supabase
-        .from('applications')
-        .update(updateData)
-        .eq('id', id);
-
-      if (error) throw error;
-
-      setApplications(prev => prev.map(app => app.id === id ? { ...app, status, chairman_comment: approvalComment } : app));
-      alert(`Application ${status}!`);
-      setShowApprovalModal(false);
-      setApprovalComment('');
-    } catch (error: any) {
-      console.error('Update status error:', error);
-      alert('Error updating status: ' + error.message);
-    } finally {
-      setIsUpdating(null);
-    }
-  };
-
-  const handleUpdateStudent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingStudent) return;
-
-    const is10thClass = (editingStudent.class_standard || '').toLowerCase().trim() === '10th' || (editingStudent.course_type || '').toLowerCase().trim() === '10th';
-
-    if (!is10thClass) {
-      if (!editingStudent.mobile_number || !editingStudent.mobile_number.trim()) {
-        alert('Student Mobile Number is mandatory for classes/courses other than 10th Class.');
-        return;
-      }
-      if (!editingStudent.email || !editingStudent.email.trim()) {
-        alert('Student Email Address is mandatory for classes/courses other than 10th Class.');
-        return;
-      }
-    }
-
-    setIsUpdating(editingStudent.id);
-    try {
-      const { error } = await supabase
-        .from('students')
-        .update({
-          full_name: editingStudent.full_name,
-          father_name: editingStudent.father_name,
-          mother_name: editingStudent.mother_name,
-          father_mobile: editingStudent.father_mobile,
-          mother_mobile: editingStudent.mother_mobile,
-          dob: editingStudent.dob,
-          gender: editingStudent.gender,
-          cast: editingStudent.cast || null,
-          email: editingStudent.email?.trim() || null,
-          mobile_number: editingStudent.mobile_number?.trim() || null,
-          address: editingStudent.address,
-          trust_branch: editingStudent.trust_branch,
-          ssc_school: editingStudent.ssc_school,
-          ssc_board: editingStudent.ssc_board,
-          ssc_year: editingStudent.ssc_year,
-          ssc_percentage: editingStudent.ssc_percentage,
-          course_type: editingStudent.course_type,
-          class_standard: editingStudent.class_standard,
-          college_name: editingStudent.college_name,
-          branch: editingStudent.branch,
-          year_of_joining: editingStudent.year_of_joining,
-          pin_number: editingStudent.pin_number,
-          diploma_percentage: editingStudent.diploma_percentage,
-          btech_college: editingStudent.btech_college,
-          btech_year: editingStudent.btech_year,
-          btech_branch: editingStudent.btech_branch,
-          btech_pin: editingStudent.btech_pin,
-          university_name: editingStudent.university_name,
-          status: editingStudent.status
-        })
-        .eq('id', editingStudent.id);
-
-      if (error) throw error;
-
-      setStudentsList(prev => prev.map(s => s.id === editingStudent.id ? editingStudent : s));
-      setSelectedStudent(editingStudent);
-      setEditingStudent(null);
-      alert('Student updated successfully!');
-    } catch (error: any) {
-      console.error('Update student error:', error);
-      alert('Error updating student: ' + error.message);
-    } finally {
-      setIsUpdating(null);
-    }
-  };
-
-  const handleDeleteStudent = async (id: string) => {
-    try {
-      const { error } = await supabase
-        .from('students')
-        .delete()
-        .eq('id', id);
-
-      if (error) throw error;
-
-      setStudentsList(prev => prev.filter(s => s.id !== id));
-      alert('Student deleted successfully!');
-    } catch (error: any) {
-      console.error('Delete student error:', error);
-      alert('Error deleting student: ' + error.message);
-    }
-  };
+  const handleDeleteStudent = async (id: string) => { pausedAction(); };
 
   const filteredStudents = studentsList.filter(s => {
     const searchLower = searchTerm.toLowerCase();
@@ -987,6 +575,15 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
     exportMultiSheetExcel(sheets, `PSS_Complete_Dashboard_Export_${dateStr}`);
   };
 
+  if (recoveryLoading || recoveryError) return (
+    <main className="min-h-screen bg-slate-50 grid place-items-center p-6">
+      <section className="max-w-md rounded-3xl p-8 bg-white shadow border space-y-4">
+        <h1 className="text-xl font-bold">PSS Trust Dashboard</h1>
+        <p role={recoveryError?'alert':'status'} className={recoveryError?'text-red-700':'text-slate-600'}>{recoveryError || 'Loading authorized records…'}</p>
+        <div className="flex flex-wrap gap-3"><button disabled={recoveryLoading} className="bg-slate-900 text-white rounded-xl px-4 py-2 disabled:opacity-50" onClick={()=>setRecoveryReload(v=>v+1)}>Retry</button><button className="border rounded-xl px-4 py-2" onClick={onLogout}>Sign out</button></div>
+      </section>
+    </main>
+  );
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
       {/* Dashboard Header */}
@@ -1020,6 +617,20 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
       </header>
 
       <main className="max-w-7xl mx-auto p-4 lg:p-8 space-y-8">
+        <section aria-live="polite" className="rounded-2xl border border-slate-200 bg-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-slate-900">Secure data recovery — read only</p>
+            <p className="text-xs text-slate-600">Existing records are preserved. Profile edits, signup codes, approvals, documents and face enrollment remain paused.</p>
+            {recoveryLoading && <p className="text-sm font-medium text-slate-600">Loading authorized records…</p>}
+            {recoveryError && <p role="alert" className="text-sm font-bold text-red-700">{recoveryError}</p>}
+          </div>
+          <div className="flex flex-wrap gap-3 items-center">
+            <Link to="/student-attendance" className="text-sm font-bold underline">Attendance history</Link>
+            <Link to="/daily-attendance" className="text-sm font-bold underline">Daily attendance</Link>
+            <button disabled={recoveryLoading} onClick={()=>setRecoveryReload(v=>v+1)} className="rounded-xl bg-slate-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-50">Refresh</button>
+          </div>
+        </section>
+
         {/* Stats Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-3">
@@ -1112,7 +723,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
             Branches ({branchesList.length})
           </button>
           <button 
-            onClick={() => { setActiveTab('signup-code'); }}
+            onClick={() => { pausedAction(); }}
             className={`px-8 py-4 text-sm font-bold transition-all whitespace-nowrap ${activeTab === 'signup-code' ? 'text-slate-900 border-b-2 border-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
           >
             Signup Code
@@ -1215,7 +826,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
 
             {activeTab === 'incharges' && (
               <button 
-                onClick={() => setShowAddIncharge(true)}
+                onClick={() => pausedAction()}
                 className="w-full sm:w-auto px-6 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 whitespace-nowrap text-sm"
               >
                 <Users className="w-4 h-4" />
@@ -1225,7 +836,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
 
             {activeTab === 'notices' && (
               <button 
-                onClick={() => setShowAddNotice(true)}
+                onClick={() => pausedAction()}
                 className="w-full sm:w-auto px-6 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 whitespace-nowrap text-sm"
               >
                 <MessageSquare className="w-4 h-4" />
@@ -1235,7 +846,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
 
             {activeTab === 'branches' && (
               <button 
-                onClick={() => setIsAddingBranch(true)}
+                onClick={() => pausedAction()}
                 className="w-full sm:w-auto px-6 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 whitespace-nowrap text-sm"
               >
                 <School className="w-4 h-4" />
@@ -1349,7 +960,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                                 className="w-full h-full object-cover"
                                 referrerPolicy="no-referrer"
                                 onError={(e) => {
-                                  (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(student.full_name)}&background=random`;
+                                  (e.target as HTMLImageElement).src = '/icon-192.png';
                                 }}
                               />
                             ) : (
@@ -1425,14 +1036,14 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                             <Eye className="w-5 h-5" />
                           </button>
                           <button 
-                            onClick={() => setEditingStudent(student)}
+                            onClick={() => pausedAction()}
                             className="p-2 text-slate-400 hover:text-emerald-600 transition-colors"
                             title="Edit Student"
                           >
                             <Pencil className="w-5 h-5" />
                           </button>
                           <button 
-                            onClick={() => setStudentToDelete(student.id)}
+                            onClick={() => pausedAction()}
                             className="p-2 text-slate-400 hover:text-red-600 transition-colors"
                             title="Delete Student"
                           >
@@ -1504,7 +1115,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                               <button 
                                 onClick={() => {
                                   setSelectedApp(app);
-                                  setShowApprovalModal(true);
+                                  pausedAction();
                                 }}
                                 disabled={isUpdating === app.id}
                                 className="p-2 text-slate-400 hover:text-emerald-600 transition-colors disabled:opacity-50"
@@ -1696,7 +1307,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                         <td className="px-6 py-5 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1.5">
                             <button 
-                              onClick={() => setEditingNotice(notice)}
+                              onClick={() => pausedAction()}
                               className="p-2 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all"
                               title="Edit Notice"
                             >
@@ -1767,7 +1378,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                           <td className="px-6 py-6 text-right">
                             <div className="flex justify-end gap-2">
                               <button 
-                                onClick={() => setEditingBranch(branch)}
+                                onClick={() => pausedAction()}
                                 className="p-2 text-slate-400 hover:text-blue-600 transition-colors"
                                 title="Edit Branch Geofence"
                               >
@@ -2429,7 +2040,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                     Reject Application
                   </button>
                   <button 
-                    onClick={() => setShowApprovalModal(true)}
+                    onClick={() => pausedAction()}
                     className="px-8 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg shadow-slate-200"
                   >
                     Accept & Notify Student
@@ -2807,7 +2418,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                     </h3>
                     <button
                       type="button"
-                      onClick={() => setShowRecapture(true)}
+                      onClick={() => pausedAction()}
                       className="flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200 transition-all text-xs font-bold"
                     >
                       <Camera className="w-4 h-4" />
