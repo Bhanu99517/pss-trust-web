@@ -87,3 +87,32 @@ r=await invoke({action:'session'});assert.deepEqual(r.output.setup,['DB','OTP','
 assert.ok(!JSON.stringify(r.output).includes('too-short'));
 assert.ok(!JSON.stringify(r.output).includes(process.env.SMTP_USER!));
 console.log('PASS: OTP encodings, setup flags and no secrets in the diagnostic.');
+
+const { keyIssues, serviceKey, publicKey } = await import('../server/portalKeys');
+process.env.SMTP_PASS = 'mock-password';
+process.env.SUPABASE_ANON_KEY = 'SUPABASE_ANON_KEY="sb_publishable_example"\\n';
+process.env.SUPABASE_SERVICE_ROLE_KEY = "SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_example'\\r\\n";
+const bytes = Buffer.alloc(32, 255);
+process.env.PSS_AUTH_OTP_SECRET = 'PSS_AUTH_OTP_SECRET=' + bytes.toString('base64url') + '=';
+assert.equal(publicKey(), 'sb_publishable_example');
+assert.equal(serviceKey(), 'sb_secret_example');
+r = await invoke({action:'session'});
+assert.equal(r.output.staffConfigured, true);
+assert.equal(r.output.setup, undefined);
+process.env.PSS_AUTH_OTP_SECRET = bytes.toString('base64').slice(0, -1);
+r = await invoke({action:'session'});
+assert.equal(r.output.studentConfigured, true);
+delete process.env.SUPABASE_PUBLISHABLE_KEY;
+const fakeLegacy = (role: string, ref: string) =>
+  'test.' + Buffer.from(JSON.stringify({role, ref})).toString('base64url') + '.mock';
+process.env.SUPABASE_SERVICE_ROLE_KEY = fakeLegacy('service_role','different-project');
+process.env.SUPABASE_ANON_KEY = 'sb_secret_never_public';
+assert.deepEqual(keyIssues(), {database:'project',passwordAuth:'role'});
+assert.equal(serviceKey(), undefined);
+assert.equal(publicKey(), undefined);
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_example\nSMTP_PASS=other';
+assert.equal(serviceKey(), undefined);
+process.env.SUPABASE_SERVICE_ROLE_KEY = fakeLegacy('service_role',new URL(dbOrigin).hostname.split('.')[0]);
+assert.ok(serviceKey());
+assert.equal(calls.length, before + 1);
+console.log('PASS: copied settings, padded OTP key, project and role checks, no extra network calls.');

@@ -1,7 +1,7 @@
 /** PSS Trust production authentication: password + OTP for staff, email OTP for approved students.
  * Uses the original project's private RPCs and HttpOnly cookies. See .env.example.
  * Legacy public OTP/signup endpoints remain retired. No staging feature flags required. */
-import { originalProject, serviceKey, publicKey, cleanSetting } from '../server/portalKeys.js';
+import { originalProject, serviceKey, publicKey, cleanSetting, encodedSetting, keyIssues } from '../server/portalKeys.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import nodemailer, { type Transporter } from 'nodemailer';
@@ -365,12 +365,15 @@ function newToken(): string {
 // Accept the same 32 random bytes in the three common encodings. Do not
 // reinterpret cookies or allow a password, short key or generated fallback.
 function otpSecret(): Buffer | null {
-  const value = cleanSetting(process.env.PSS_AUTH_OTP_SECRET);
-  if (validToken(value)) return Buffer.from(value, 'base64url');
+  const value = encodedSetting('PSS_AUTH_OTP_SECRET');
+  // Support canonical 32-byte standard and URL-safe encodings, with or
+  // without base64 padding. Cookie token validation remains unchanged.
+  const urlKey = value.replace(/=$/, '');
+  if (validToken(urlKey)) return Buffer.from(urlKey, 'base64url');
   if (/^[a-fA-F0-9]{64}$/.test(value)) return Buffer.from(value, 'hex');
-  if (/^[a-zA-Z0-9+/]{43}=$/.test(value)) {
+  if (/^[a-zA-Z0-9+/]{43}=?$/.test(value)) {
     const key = Buffer.from(value, 'base64');
-    if (key.toString('base64') === value) return key;
+    if (key.toString('base64').slice(0, -1) === urlKey) return key;
     key.fill(0);
   }
   return null;
@@ -714,6 +717,7 @@ async function verifyLogin(
   res.status(200).json({ success: true, authenticated: true, ...session });
 }
 
+let setupLogged = false;
 // Presence and format only. No database rows, keys or addresses are returned.
 function anonymous(res: VercelResponse): void {
   // Fixed support codes only. Never send any environment values, account
@@ -726,6 +730,14 @@ function anonymous(res: VercelResponse): void {
   if (!mailSettings()) setup.push('MAIL');
   const studentConfigured = setup.length === 0;
   if (!publicKey()) setup.push('AUTH');
+  if (setup.length && !setupLogged) {
+    setupLogged = true;
+    console.error('PSS Production settings', {
+      ...keyIssues(),
+      otp: key ? null : encodedSetting('PSS_AUTH_OTP_SECRET') ? 'format' : 'missing',
+      mail: setup.includes('MAIL') ? 'check SMTP settings' : null,
+    });
+  }
   res.setHeader('Set-Cookie', clearCookie(SESSION_COOKIE));
   res.status(200).json({
     success:true, authenticated:false, staffConfigured:setup.length === 0, studentConfigured,

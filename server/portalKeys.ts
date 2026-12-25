@@ -7,27 +7,56 @@ export function cleanSetting(value?: string): string {
     ? s.slice(1,-1).trim() : s;
 }
 
-function matches(key: string, role: 'service_role' | 'anon'): boolean {
-  if (!key || key.length > 16384) return false;
+// Only for single-line encoded keys. Reject pasted files/multiple settings,
+// and never strip arbitrary characters from passwords or request values.
+export function encodedSetting(name: string): string {
+  const unwrap = (s?: string) => cleanSetting(cleanSetting(s).replace(/(?:\\r|\\n)+$/, ''));
+  const value = unwrap(process.env[name]);
+  const assignment = /^([A-Z_]+)\s*=\s*(.*)$/.exec(value);
+  return assignment && assignment[1] === name ? unwrap(assignment[2]) : value;
+}
+
+type Role = 'service_role' | 'anon';
+const aliases: Record<Role, string[]> = {
+  service_role: ['SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_KEY'],
+  anon: ['SUPABASE_ANON_KEY', 'SUPABASE_PUBLISHABLE_KEY',
+    'VITE_SUPABASE_ANON_KEY', 'VITE_SUPABASE_PUBLISHABLE_KEY'],
+};
+
+function keyIssue(key: string, role: Role): 'format' | 'role' | 'project' | null {
+  if (!key || key.length > 16384) return 'format';
   const prefix = role === 'anon' ? 'sb_publishable_' : 'sb_secret_';
   // Supabase authenticates opaque API keys against the pinned project.
-  if (key.startsWith(prefix)) return /^[A-Za-z0-9_-]+$/.test(key.slice(prefix.length));
+  if (key.startsWith(prefix)) return /^[A-Za-z0-9_-]+$/.test(key.slice(prefix.length)) ? null : 'format';
+  if (/^sb_(publishable|secret)_/.test(key)) return 'role';
   // Reject wrong-project legacy keys before any network call.
   const parts = key.split('.');
-  if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return false;
+  if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return 'format';
   try {
     const c = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-    return c?.ref === originalProject && c?.role === role;
-  } catch { return false; }
+    if (typeof c?.ref !== 'string' || typeof c?.role !== 'string') return 'format';
+    if (c.ref !== originalProject) return 'project';
+    return c.role === role ? null : 'role';
+  } catch { return 'format'; }
 }
 
-export function serviceKey(): string | undefined {
-  return [process.env.SUPABASE_SERVICE_ROLE_KEY, process.env.SUPABASE_SECRET_KEY, process.env.SUPABASE_SERVICE_KEY]
-    .map(cleanSetting).find(k => matches(k, 'service_role'));
+function resolveKey(role: Role) {
+  let issue = 'missing';
+  for (const name of aliases[role]) {
+    const key = encodedSetting(name);
+    if (!key) continue;
+    const problem = keyIssue(key, role);
+    if (!problem) return { key, issue: null };
+    if (issue === 'missing') issue = problem;
+  }
+  return { key: undefined, issue };
 }
 
-export function publicKey(): string | undefined {
-  return [process.env.SUPABASE_ANON_KEY, process.env.SUPABASE_PUBLISHABLE_KEY,
-    process.env.VITE_SUPABASE_ANON_KEY, process.env.VITE_SUPABASE_PUBLISHABLE_KEY]
-    .map(cleanSetting).find(k => matches(k, 'anon'));
-}
+export const serviceKey = () => resolveKey('service_role').key;
+export const publicKey = () => resolveKey('anon').key;
+
+// Fixed diagnostic categories for server logs only, never key contents.
+export const keyIssues = () => ({
+  database: resolveKey('service_role').issue,
+  passwordAuth: resolveKey('anon').issue,
+});
