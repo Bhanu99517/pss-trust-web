@@ -40,6 +40,16 @@ function keyIssue(key: string, role: Role): 'format' | 'role' | 'project' | null
   } catch { return 'format'; }
 }
 
+// Two non-VITE server variables have sometimes been filled in reverse.
+// Only recover a complete, complementary pair. Never read a private key
+// from a VITE_* field or send a service credential to password Auth.
+function reversedPair() {
+  const publicValue = encodedSetting('SUPABASE_SERVICE_ROLE_KEY');
+  const privateValue = encodedSetting('SUPABASE_ANON_KEY');
+  if (keyIssue(publicValue, 'anon') || keyIssue(privateValue, 'service_role')) return null;
+  return { service_role: privateValue, anon: publicValue };
+}
+
 function resolveKey(role: Role) {
   let issue = 'missing';
   for (const name of aliases[role]) {
@@ -49,6 +59,8 @@ function resolveKey(role: Role) {
     if (!problem) return { key, issue: null };
     if (issue === 'missing') issue = problem;
   }
+  const pair = reversedPair();
+  if (pair) return { key: pair[role], issue: null };
   return { key: undefined, issue };
 }
 

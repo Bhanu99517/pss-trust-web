@@ -325,6 +325,9 @@ const mobileScreenshots = [
 }));
 
 export default defineConfig({
+  // The active portal uses same-origin APIs. Keep legacy Supabase variables
+  // and email addresses out of browser bundles, including on misconfigured builds.
+  envPrefix: 'VITE_PSS_PAD_OBSERVE',
   plugins: [
     react(),
     tailwindcss(),

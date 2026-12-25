@@ -829,9 +829,34 @@ async function verifyLogin(
   res.status(200).json({ success: true, authenticated: true, ...session });
 }
 
+// A deployment check can confirm access without attempting a login, looking
+// up anyone, or sending mail. Use only fixed read operations with no identity.
+// Normal page loads never wait for this. Coalesce concurrent requests.
+let lastCheck: { until: number; result: Promise<boolean> } | undefined;
+async function checkPortalServices(): Promise<boolean> {
+  const key = publicKey();
+  if (!key || !serviceKey()) return false;
+  if (lastCheck && lastCheck.until > Date.now()) return lastCheck.result;
+  const result = (async () => {
+    const db = database();
+    const deadline = AbortSignal.timeout(6000);
+    const [health, auth, dashboard, attendance] = await Promise.all([
+      timedFetch(supabaseUrl() + '/auth/v1/health', { headers: { apikey: key }, signal: deadline }),
+      db.rpc(DB_FUNCTION, { p_operation: { action: 'session', sessionHash: null } }).abortSignal(deadline),
+      db.rpc('pss_dashboard_recovery', { p_session_hash: null, p_action: 'dashboard' }).abortSignal(deadline),
+      db.rpc('pss_attendance_action', { p_session_hash: null, p_operation: { action: 'list-branches' } }).abortSignal(deadline),
+    ]);
+    return health.ok && !auth.error && auth.data?.ok === true && auth.data.authenticated === false &&
+      !dashboard.error && dashboard.data?.ok === false && dashboard.data.code === 'not-authenticated' &&
+      !attendance.error && attendance.data?.ok === false && attendance.data.errorCode === 'unauthenticated';
+  })().catch(() => false);
+  lastCheck = { until: Date.now() + 300000, result };
+  return result;
+}
+
 let setupLogged = false;
 // Presence and format only. No database rows, keys or addresses are returned.
-function anonymous(res: VercelResponse): void {
+function anonymous(res: VercelResponse, servicesReady?: boolean): void {
   // Fixed support codes only. Never send any environment values, account
   // information, raw errors, key fragments, or per-user state to a visitor.
   const setup: string[] = [];
@@ -859,6 +884,7 @@ function anonymous(res: VercelResponse): void {
   res.status(200).json({
     success:true, authenticated:false, staffConfigured:setup.length === 0, studentConfigured,
     ...(setup.length ? { setup } : {}),
+    ...(servicesReady === undefined ? {} : { servicesReady }),
     ...(sharedKeyIssue ? { keyPair: sharedKeyIssue } : {}),
   });
 }
@@ -866,7 +892,7 @@ function anonymous(res: VercelResponse): void {
 async function getSession(req: VercelRequest, res: VercelResponse): Promise<void> {
   const sessionHash = cookieHash(req, SESSION_COOKIE);
   if (!sessionHash) {
-    anonymous(res);
+    anonymous(res, req.query?.readiness === '1' ? await checkPortalServices() : undefined);
     return;
   }
   const data = await authRpc({ action: 'session', sessionHash });

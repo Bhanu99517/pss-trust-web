@@ -37,10 +37,10 @@ globalThis.fetch=async(input:any,init:any)=>{
   default:throw new Error('Unexpected RPC action '+op.action);
  }
 };
-async function invoke(body:unknown,cookie?:string,requestOrigin=origin){
+async function invoke(body:unknown,cookie?:string,requestOrigin=origin,query={}){
  const headers:Record<string,unknown>={};let status=0,output:any;
  const res:any={setHeader:(k:string,v:any)=>{headers[k.toLowerCase()]=v;return res;},status:(v:number)=>{status=v;return res;},json:(v:any)=>{output=v;return res;}};
- await handler({method:'POST',url:'/api/otp',headers:{origin:requestOrigin,host:'pss-trust.vercel.app','content-type':'application/json','sec-fetch-site':'same-origin',...(cookie?{cookie}:{})},body,query:{}} as any,res);
+ await handler({method:'POST',url:'/api/otp',headers:{origin:requestOrigin,host:'pss-trust.vercel.app','content-type':'application/json','sec-fetch-site':'same-origin',...(cookie?{cookie}:{})},body,query} as any,res);
  return {status,output,headers};
 }
 let r=await invoke({action:'session'});assert.equal(r.status,200);assert.equal(r.output.authenticated,false);
@@ -122,3 +122,59 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = fakeLegacy('service_role',new URL(dbOrig
 assert.ok(serviceKey());
 assert.equal(calls.length, before + 1);
 console.log('PASS: copied settings, padded OTP key, project and role checks, no extra network calls.');
+
+// Only the two unprefixed server variables may recover from being swapped.
+delete process.env.SUPABASE_ANON_KEY;
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_publishable_site';
+process.env.VITE_SUPABASE_ANON_KEY = 'sb_secret_ignore_this';
+assert.equal(serviceKey(), undefined);
+assert.equal(publicKey(), undefined);
+process.env.SUPABASE_ANON_KEY = 'sb_secret_server';
+assert.equal(serviceKey(), 'sb_secret_server');
+assert.equal(publicKey(), 'sb_publishable_site');
+r = await invoke({action:'session'});
+assert.equal(r.output.staffConfigured, true);
+assert.ok(!JSON.stringify(r.output).includes('sb_'));
+const ref = new URL(dbOrigin).hostname.split('.')[0];
+process.env.SUPABASE_SERVICE_ROLE_KEY = fakeLegacy('anon',ref);
+process.env.SUPABASE_ANON_KEY = fakeLegacy('service_role',ref);
+assert.equal(serviceKey(),fakeLegacy('service_role',ref));
+assert.equal(publicKey(),fakeLegacy('anon',ref));
+process.env.SUPABASE_ANON_KEY = fakeLegacy('service_role','different-project');
+assert.equal(serviceKey(),undefined);
+process.env.SUPABASE_ANON_KEY = 'sb_secret_misplaced';
+delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+assert.equal(serviceKey(),undefined);
+console.log('PASS: reversed server pair, legacy project pinning, and rejection of private browser variables.');
+
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_publishable_publiconly';
+process.env.SUPABASE_ANON_KEY = 'sb_secret_privateonly';
+let checks = 0;
+globalThis.fetch = async (input:any, init:any) => {
+  const url = new URL(input.url || input);
+  assert.equal(url.origin,dbOrigin);
+  const headers = new Headers(init.headers);
+  ++checks;
+  if (url.pathname === '/auth/v1/health') {
+    assert.equal(headers.get('apikey'),'sb_publishable_publiconly');
+    return response({});
+  }
+  assert.equal(headers.get('apikey'),'sb_secret_privateonly');
+  const data = JSON.parse(init.body);
+  if (url.pathname.endsWith('/pss_auth_action')) {
+    assert.deepEqual(data.p_operation,{action:'session',sessionHash:null});
+    return response({ok:true,authenticated:false});
+  }
+  assert.equal(data.p_session_hash,null);
+  if (url.pathname.endsWith('/pss_dashboard_recovery')) return response({ok:false,code:'not-authenticated'});
+  assert.equal(data.p_operation.action,'list-branches');
+  return response({ok:false,errorCode:'unauthenticated'});
+};
+for (let i=0; i<2; ++i) {
+  r = await invoke({action:'session'},undefined,origin,{readiness:'1'});
+  assert.equal(r.output.servicesReady,true);
+  assert.equal(r.output.authenticated,false);
+  assert.ok(!JSON.stringify(r.output).includes('only'));
+}
+assert.equal(checks,4);
+console.log('PASS: one cached service check, public Auth and server RPC credentials stay separate.');
