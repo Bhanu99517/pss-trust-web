@@ -1204,6 +1204,8 @@ function AppContent() {
     <ErrorBoundary>
       <Suspense fallback={<PageLoading />}>
         <Routes>
+          {/* Always use the same self check-in, even on a device signed into a staff dashboard. */}
+          <Route path="/daily-attendance" element={<Attendance />} />
           <Route element={<Layout />}>
             <Route path="/" element={<Home />} />
             <Route path="/about-us" element={<About />} />
@@ -1233,15 +1235,6 @@ function AppContent() {
               <Route path="/check-status" element={
                 <SessionGate key={gateKey} roles={['student']} loginPath="/signup">
                   {(_session, logout) => <AttendancePage onLogout={logout}><CheckStatus onBack={backHome}/></AttendancePage>}
-                </SessionGate>
-              } />
-              <Route path="/daily-attendance" element={
-                <SessionGate key={gateKey} allowAnonymous roles={ALL_PORTAL_ROLES}>
-                  {(session, logout) => session ? (
-                    <AttendancePage onLogout={logout}>
-                      <Attendance onBack={backHome} staff={isStaffRole(session.user.role)} />
-                    </AttendancePage>
-                  ) : <Attendance onBack={backHome} staff={false} />}
                 </SessionGate>
               } />
               <Route path="/student-attendance" element={

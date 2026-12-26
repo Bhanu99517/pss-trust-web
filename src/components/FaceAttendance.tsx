@@ -77,7 +77,8 @@ function locate(signal: AbortSignal) {
   });
 }
 
-export default function FaceAttendance({ staff, onRecorded }: { staff: boolean; onRecorded: () => void }) {
+export default function FaceAttendance({ mode }: { mode: 'check-in' | 'review' }) {
+  const reviewMode = mode === 'review';
   const [id, setId] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [scan, setScan] = useState<Scan | null>(null);
@@ -94,7 +95,7 @@ export default function FaceAttendance({ staff, onRecorded }: { staff: boolean; 
   const trustId = id.trim();
   const busy = !!pending || !!scan;
   const reviewing = pending === 'Updating permission…';
-  const base = { trustId, self: !staff };
+  const base = { trustId, self: !reviewMode };
 
   function clear() {
     setPreview(null); setScan(null); setReceipt(null); setError('');
@@ -131,7 +132,7 @@ export default function FaceAttendance({ staff, onRecorded }: { staff: boolean; 
     if (!trustId) return;
     const timer = window.setTimeout(() => void run('Looking up student…', lookup), 600);
     return () => window.clearTimeout(timer);
-  }, [id, staff]);
+  }, [id, reviewMode]);
 
   async function run(message: string, task: (signal: AbortSignal) => Promise<void>) {
     if (active.current || busy) return;
@@ -158,7 +159,7 @@ export default function FaceAttendance({ staff, onRecorded }: { staff: boolean; 
     clear(); setPreview(result);
   }
   function review(approve: boolean) {
-    if (!staff || !preview?.legacy) return;
+    if (!reviewMode || !preview?.legacy) return;
     if (!approve && !window.confirm('Disable face attendance for this student? Attendance history will be kept.')) return;
     void run('Updating permission…', async signal => {
       await request({ ...base, ticket: preview.ticket, ...(approve
@@ -168,7 +169,7 @@ export default function FaceAttendance({ staff, onRecorded }: { staff: boolean; 
     });
   }
   function mark() {
-    if (!preview || preview.block || busy || active.current) return;
+    if (reviewMode || !preview || preview.block || busy || active.current) return;
     setLocating(true);
     void run('Checking your branch location…', async signal => {
       const location = await locate(signal);
@@ -185,7 +186,7 @@ export default function FaceAttendance({ staff, onRecorded }: { staff: boolean; 
       const result = await request<Receipt>({ ...base, action: 'face-complete', ticket: scan.ticket,
         plan: scan.plan, samples: values, location }, signal);
       signal.throwIfAborted();
-      clear(); setReceipt(result); onRecorded();
+      clear(); setReceipt(result);
     } finally {
       values.forEach(row => row.fill(0));
     }
@@ -250,15 +251,15 @@ export default function FaceAttendance({ staff, onRecorded }: { staff: boolean; 
             <button type="button" className="font-semibold underline" onClick={() => void run('Looking up student…', lookup)}>Retry lookup</button>
           </div>
           : preview ? <div className="rounded-xl bg-slate-50 px-4 py-3">
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{staff ? 'Student name' : 'Student initials'}</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{reviewMode ? 'Student name' : 'Student initials'}</div>
               <p className="break-words text-xl font-bold text-slate-900">{preview.displayName}</p>
-              {staff && <p className="text-sm text-slate-600">{preview.branchName}</p>}
+              {reviewMode && <p className="text-sm text-slate-600">{preview.branchName}</p>}
             </div>
-          : <p className="text-sm leading-6 text-slate-500">{staff ? 'Enter the complete ID to see the student’s name and branch.' : 'Your initials will appear here. Your full name will appear after face verification.'}</p>}
+          : <p className="text-sm leading-6 text-slate-500">{reviewMode ? 'Enter the complete ID to see the student’s name and branch.' : 'Your initials appear here after you enter your full ID.'}</p>}
       </div>
       {preview && <>
           {preview.block && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{help[preview.block] || 'Please contact your branch staff.'}</p>}
-          {staff && preview.legacy && preview.block === 'review_required' && (
+          {reviewMode && preview.legacy && preview.block === 'review_required' && (
             <fieldset disabled={busy} className="space-y-3 rounded-2xl border border-slate-200 p-4">
               <legend className="px-1 font-semibold">Verify older registration</legend>
               <label className={label}><input className={check} type="checkbox" checked={verified} onChange={e => setVerified(e.target.checked)} />
@@ -271,20 +272,26 @@ export default function FaceAttendance({ staff, onRecorded }: { staff: boolean; 
             </fieldset>
           )}
       </>}
-      <button type="button" aria-describedby="face-consent" disabled={!preview || !!preview.block || busy}
-        className={baseButton + ' w-full bg-emerald-700 py-4 hover:bg-emerald-800'} onClick={mark}>
-        <ScanFace className="h-5 w-5" aria-hidden="true" />Mark Attendance
-      </button>
-      <p id="face-consent" className="text-sm leading-6 text-slate-600">
-        {staff ? 'By selecting Mark Attendance, I confirm this student is here and agrees to the location and face checks.'
-          : 'By selecting Mark Attendance, I agree to a location and face check at my registered branch.'}
-        {' '}The attendance check does not save live camera images, face samples or GPS coordinates.
-      </p>
-      {preview && <>
-          {staff && preview.legacy && preview.reviewed && !busy && (
-            <button type="button" onClick={() => review(false)} className="text-sm text-slate-600 underline">Withdraw face attendance approval</button>
-          )}
-      </>}
+      {reviewMode ? (
+        preview && (
+          <div className="space-y-3 text-sm">
+            {!preview.block && <p className="font-semibold text-emerald-800">Face check-in is enabled.</p>}
+            {preview.legacy && preview.reviewed && (
+              <button type="button" onClick={() => review(false)} disabled={busy} className="text-slate-700 underline">Withdraw face attendance approval</button>
+            )}
+          </div>
+        )
+      ) : (
+        <>
+          <button type="button" aria-describedby="face-consent" disabled={!preview || !!preview.block || busy}
+            className={baseButton + ' w-full bg-emerald-700 py-4 hover:bg-emerald-800'} onClick={mark}>
+            <ScanFace className="h-5 w-5" aria-hidden="true" />Mark Attendance
+          </button>
+          <p id="face-consent" className="text-center text-xs leading-5 text-slate-600">
+            By tapping Mark Attendance, I agree to a face and location check at my branch. Live images and GPS coordinates are not saved.
+          </p>
+        </>
+      )}
     </div>
   );
 }

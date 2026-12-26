@@ -1,3 +1,4 @@
+import StaffAttendanceTools from './StaffAttendanceTools';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
@@ -467,6 +468,8 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
             <button disabled={recoveryLoading} onClick={()=>setRecoveryReload(v=>v+1)} className="rounded-xl bg-slate-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-50">Refresh</button>
           </div>
         </section>
+
+        <StaffAttendanceTools />
 
         {/* Stats Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
