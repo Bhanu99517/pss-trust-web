@@ -19,6 +19,32 @@ BEGIN
 END;
 $requirements$;
 
+-- The original percentage trigger inherits the caller's search_path.
+-- Secure attendance RPCs intentionally have no default schema. Qualify only
+-- the two legacy references, preserving the formula, owner and privileges.
+DO $attendance_percentage$
+DECLARE
+  original text;
+  corrected text;
+BEGIN
+  SELECT pg_catalog.pg_get_functiondef(p.oid) INTO original
+    FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid
+    WHERE t.tgrelid='public.attendance'::regclass
+      AND t.tgname='trg_attendance_update_percentage' AND NOT t.tgisinternal
+      AND p.oid=pg_catalog.to_regprocedure('public.update_trust_attendance_percentage()')
+      AND p.prorettype='pg_catalog.trigger'::regtype AND NOT p.prosecdef;
+  IF original IS NULL THEN RETURN; END IF;
+  corrected := regexp_replace(original, '\mFROM[[:space:]]+attendance\M', 'FROM public.attendance');
+  corrected := regexp_replace(corrected, '\mUPDATE[[:space:]]+students\M', 'UPDATE public.students');
+  IF corrected = original THEN RETURN; END IF;
+  IF strpos(corrected, 'FROM public.attendance')=0 OR strpos(corrected, 'UPDATE public.students')=0
+     OR strpos(corrected, 'trust_attendance_percentage = v_pct')=0 THEN
+    RAISE EXCEPTION 'Unexpected attendance percentage trigger. Review the formula before updating.';
+  END IF;
+  EXECUTE corrected;
+END
+$attendance_percentage$;
+
 -- Only random, short-lived references are sent to browsers. Never store probe
 -- images, live descriptors, raw client addresses or GPS coordinates here.
 CREATE TABLE IF NOT EXISTS pss_face_private.attendance_scans (
