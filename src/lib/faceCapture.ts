@@ -105,7 +105,7 @@ function progress(state: LivenessProgress, scan: FaceScanResult, samples: number
   const sampling = state.status === 'complete';
   return {
     stage: sampling ? 'sampling' : 'challenge',
-    message: sampling ? 'Look straight ahead and hold still for three clear images.' : state.prompt,
+    message: sampling ? 'Hold still and look straight ahead.' : state.prompt,
     steps: state.completedSteps,
     totalSteps: state.totalSteps,
     samples,

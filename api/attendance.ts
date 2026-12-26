@@ -409,8 +409,9 @@ function readReceipt(result: unknown, operation: Operation): Receipt {
 const VISITOR_COOKIE = '__Host-pss-attendance';
 
 function validPlan(plan: unknown): plan is string[] {
-  return Array.isArray(plan) && plan.length === 3 && plan.includes('blink') &&
-    plan.includes('move-closer') && (plan.includes('turn-left') || plan.includes('turn-right'));
+  // In-flight three-step tickets remain usable while the new plan rolls out.
+  return Array.isArray(plan) && (plan.length === 2 || (plan.length === 3 && plan.includes('move-closer'))) &&
+    plan.includes('blink') && (plan.includes('turn-left') || plan.includes('turn-right'));
 }
 
 function readLocation(location: unknown) {
@@ -446,7 +447,7 @@ function faceOperation(body: JsonRecord): JsonRecord {
   if (action === 'face-start') {
     fields(body, [...base, 'location', 'consent']);
     if (body.consent !== true) throw databaseRejection('consent_required');
-    return { ...common, ticket, location: readLocation(body.location), consent: true };
+    return { ...common, ticket, location: readLocation(body.location), consent: true, captureMode: 'quick-v1' };
   }
   if (action === 'face-complete') {
     fields(body, [...base, 'location', 'plan', 'samples']);

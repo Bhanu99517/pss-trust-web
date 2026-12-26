@@ -53,13 +53,22 @@ assert.equal(calls, 1);
 databaseReply = { ok: false, errorCode: 'outside_branch' };
 assert.equal((await post(begin, cookie)).status, 403);
 assert.equal(last.p_operation.visitor, visitor);
-const plan = ['blink', 'turn-left', 'move-closer'];
+assert.equal(last.p_operation.captureMode, 'quick-v1');
+assert.equal((await post({ ...begin, captureMode: 'quick-v1' }, cookie)).status, 400);
+for (const plan of [['blink','turn-left','move-closer'], ['turn-right','blink'], ['blink','turn-right'], ['turn-left','blink']]) {
+  databaseReply = { ok: true, ticket, plan };
+  assert.deepEqual((await post(begin, cookie)).data, { success: true, ticket, plan });
+}
+const plan = ['blink', 'turn-left'];
 databaseReply = { ok: true, ticket, plan };
 assert.deepEqual((await post(begin, cookie)).data, { success: true, ticket, plan });
 const finish = { ...search, action: 'face-complete', ticket, plan, location, samples: [] as number[][] };
 assert.equal((await post(finish, cookie)).status, 400);
 assert.equal((await post({ ...finish, match: true }, cookie)).status, 400);
 finish.samples = [0.1, 0.11, 0.12].map(x => Array(128).fill(x));
+for (const invalid of [['blink'], ['blink','blink'], ['turn-left','turn-right'], ['blink','move-closer'], ['blink','turn-left','turn-right']]) {
+  assert.equal((await post({ ...finish, plan: invalid }, cookie)).status, 400);
+}
 databaseReply = { ok: false, errorCode: 'no_match' };
 assert.equal((await post(finish, cookie)).status, 422);
 assert.ok(finish.samples.every(row => row.every(n => n === 0)));

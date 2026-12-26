@@ -312,8 +312,12 @@ BEGIN
     IF NOT pss_face_private.take_rate('attendance-scan-start',st.id,8,300) THEN
       RETURN pss_face_private.denied('rate_limited');
     END IF;
-    SELECT jsonb_agg(step ORDER BY random()) INTO plan_out FROM unnest(ARRAY['blink','move-closer',
-      CASE WHEN random()<0.5 THEN 'turn-left' ELSE 'turn-right' END]) AS steps(step);
+    -- The API selects the supported format. Keep the exact randomized plan on
+    -- the ticket so a client cannot shorten or reorder a plan at completion.
+    SELECT jsonb_agg(step ORDER BY random()) INTO plan_out FROM unnest(
+      (CASE WHEN p_operation->>'captureMode'='quick-v1' THEN ARRAY['blink']
+            ELSE ARRAY['blink','move-closer'] END) ||
+      ARRAY[CASE WHEN random()<0.5 THEN 'turn-left' ELSE 'turn-right' END]) AS steps(step);
     INSERT INTO pss_face_private.attendance_scans(session_id,visitor,student_id,branch_name,day,template_revision,plan,started_at,expires_at)
       VALUES(login_id,visitor_id,st.id,st.trust_branch,today,f.revision,plan_out,clock_timestamp(),clock_timestamp()+interval '3 minutes')
       RETURNING ticket INTO new_id;

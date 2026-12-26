@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Loader2, MapPin, ScanFace, IdCard, X } from 'lucide-react';
 import FaceCapture, { type CapturedFace } from './FaceCapture';
+import { loadFaceModels } from '../lib/faceModels';
 import type { LivenessChallenge } from '../lib/faceLiveness';
 
 type Preview = {
@@ -9,6 +10,7 @@ type Preview = {
   block: string | null;
 };
 type Scan = { ticket: string; plan: LivenessChallenge[] };
+type ActiveScan = Scan & { submitAfter: number };
 type Receipt = { fullName: string; date: string; outcome: 'recorded' | 'already-present' };
 
 const help: Record<string,string> = {
@@ -67,10 +69,32 @@ function locate(signal: AbortSignal) {
   });
 }
 
+// The server rejects a scan started less than two seconds ago. Only wait out
+// the remaining time for a very fast device, never delay a normal capture.
+function waitUntilReady(deadline: number, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const remaining = deadline - performance.now();
+  if (remaining <= 0) return;
+  return new Promise<void>((resolve, reject) => {
+    const cancel = () => { window.clearTimeout(timer); reject(signal.reason); };
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener('abort', cancel);
+      resolve();
+    }, Math.ceil(remaining));
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+}
+
+function warmModels() {
+  // Shared in-flight download. The camera and GPS still require an explicit tap.
+  void loadFaceModels().catch(() => { /* The camera step retries and reports errors. */ });
+}
+
 export default function FaceAttendance() {
   const [id, setId] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [scan, setScan] = useState<Scan | null>(null);
+  const [scan, setScan] = useState<ActiveScan | null>(null);
+  const finalFix = useRef<{ signal: AbortSignal; result: Promise<Awaited<ReturnType<typeof locate>> | Error> } | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [locating, setLocating] = useState(false);
   const screen = useRef<HTMLDialogElement>(null);
@@ -83,6 +107,7 @@ export default function FaceAttendance() {
   const base = { trustId, self: true };
 
   function clear() {
+    finalFix.current = null;
     setPreview(null); setScan(null); setReceipt(null); setError('');
     setLocating(false);
   }
@@ -102,7 +127,7 @@ export default function FaceAttendance() {
     const timer = window.setTimeout(() => {
       clear(); setId('');
       window.requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
-    }, 2800);
+    }, 1600);
     return () => window.clearTimeout(timer);
   }, [receipt]);
 
@@ -115,7 +140,7 @@ export default function FaceAttendance() {
   // Keep the input editable and discard the previous lookup on every edit.
   useEffect(() => {
     if (!trustId) return;
-    const timer = window.setTimeout(() => void run('Looking up student…', lookup), 600);
+    const timer = window.setTimeout(() => void run('Looking up student…', lookup), 350);
     return () => window.clearTimeout(timer);
   }, [id]);
 
@@ -150,12 +175,27 @@ export default function FaceAttendance() {
       const location = await locate(signal);
       const result = await request<Scan>({ ...base, action: 'face-start', ticket: preview.ticket, location, consent: true }, signal);
       signal.throwIfAborted();
-      setScan(result); setLocating(false);
+      setScan({ ...result, submitAfter: performance.now() + 2025 }); setLocating(false);
     });
+  }
+  function refreshLocation(signal: AbortSignal) {
+    // Obtain a second GPS fix while the camera collects the three final samples.
+    // Never reuse the initial fix, another attempt's fix, or a stale reading.
+    const result = locate(signal).catch(cause =>
+      cause instanceof Error ? cause : new Error('Could not refresh your location.'));
+    finalFix.current = { signal, result };
   }
   async function finish({ samples }: CapturedFace, signal: AbortSignal) {
     if (!scan) throw new Error('Scan expired. Search again.');
-    const location = await locate(signal);
+    await waitUntilReady(scan.submitAfter, signal);
+    const fix = finalFix.current;
+    finalFix.current = null;
+    const recent = fix?.signal === signal ? await fix.result : null;
+    signal.throwIfAborted();
+    if (recent instanceof Error) throw recent;
+    const location = recent && Math.abs(Date.now() - recent.timestamp) <= 2500
+      ? recent : await locate(signal);
+    signal.throwIfAborted();
     const values = samples.map(sample => Array.from(sample.descriptor));
     try {
       const result = await request<Receipt>({ ...base, action: 'face-complete', ticket: scan.ticket,
@@ -195,7 +235,7 @@ export default function FaceAttendance() {
               <p className="mb-1 text-sm font-semibold text-emerald-700">Branch location verified</p>
               <h2 className="text-2xl font-bold">Face verification</h2>
             </div>
-            <FaceCapture key={scan.ticket} mode="verify" challenges={scan.plan} onCaptured={finish}
+            <FaceCapture key={scan.ticket} mode="verify" challenges={scan.plan} onSampling={refreshLocation} onCaptured={finish}
               onStopped={message => { clear(); setError(message); }} />
           </>
         )}
@@ -211,7 +251,8 @@ export default function FaceAttendance() {
           <IdCard aria-hidden="true" className="absolute left-4 top-4 h-5 w-5 text-slate-500" />
           <input id="attendance-sid" ref={input} type="text" required autoComplete="off" autoCapitalize="characters"
             enterKeyHint="done" spellCheck={false} maxLength={80} placeholder="Enter your student ID"
-            value={id} onChange={event => { cancel(); setId(event.target.value); }}
+            value={id} onFocus={warmModels}
+            onChange={event => { if (!id) warmModels(); cancel(); setId(event.target.value); }}
             onKeyDown={event => { if (event.key === 'Enter') input.current?.blur(); }}
             className="w-full rounded-xl border border-slate-300 px-12 py-3.5 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100" />
           {!!id && <button type="button" aria-label="Clear student ID"

@@ -16,6 +16,7 @@ interface Props {
   onComplete?: () => void;
   // A server-issued attendance challenge starts immediately after the geofence check.
   challenges?: readonly LivenessChallenge[];
+  onSampling?: (signal: AbortSignal) => void;
   onStopped?: (message: string) => void;
 }
 
@@ -36,7 +37,7 @@ function cameraMessage(error: unknown) {
 }
 
 /** Shared camera UI for the two existing pages. No new page or data route. */
-export default function FaceCapture({ mode, onCaptured, onComplete, challenges, onStopped }: Props) {
+export default function FaceCapture({ mode, onCaptured, onComplete, challenges, onSampling, onStopped }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const attemptRef = useRef<AbortController | null>(null);
@@ -88,24 +89,33 @@ export default function FaceCapture({ mode, onCaptured, onComplete, challenges, 
     setPhase('loading');
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access requires a supported HTTPS browser.');
-      await loadFaceModels();
+      const openCamera = async () => {
+        setPhase('camera');
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 } },
+        });
+        if (!current()) { stopStream(stream); return; }
+        streamRef.current = stream;
+        const video = videoRef.current;
+        if (!video) throw new Error('Camera preview is unavailable.');
+        video.srcObject = stream;
+        await video.play();
+        if (current()) setPhase('loading');
+        return video;
+      };
+      // The geofence has already passed for attendance. Bring up the preview
+      // while any remaining weights load. Enrollment keeps its original order.
+      const video = mode === 'verify' && challenges
+        ? (await Promise.all([openCamera(), loadFaceModels()]))[0]
+        : await loadFaceModels().then(() => current() ? openCamera() : undefined);
       signal.throwIfAborted();
-      if (!current()) return;
-      setPhase('camera');
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 } },
-      });
-      if (!current()) { stopStream(stream); return; }
-      streamRef.current = stream;
-      const video = videoRef.current;
-      if (!video) throw new Error('Camera preview is unavailable.');
-      video.srcObject = stream;
-      await video.play();
-      signal.throwIfAborted();
+      if (!video || !current()) return;
       setPhase('capture');
       result = await runFaceCapture(video, signal, value => {
-        if (current()) setProgress(value);
+        if (!current()) return;
+        if (value.stage === 'sampling' && value.samples === 0) onSampling?.(signal);
+        setProgress(value);
       }, mode === 'enroll', challenges);
       signal.throwIfAborted();
       if (current()) setPad(result.pad ?? null);
@@ -156,7 +166,7 @@ export default function FaceCapture({ mode, onCaptured, onComplete, challenges, 
       <div className={'relative mx-auto aspect-square w-full max-w-[min(300px,43dvh)] overflow-hidden rounded-full border-[6px] bg-slate-950 ring-4 transition-colors ' + ring}>
         <video ref={videoRef} aria-label="Live camera preview" autoPlay playsInline muted
           className="absolute inset-0 h-full w-full scale-x-[-1] object-cover" />
-        {!scanning && <div className="absolute inset-0 grid place-items-center bg-slate-900">
+        {!scanning && phase !== 'loading' && <div className="absolute inset-0 grid place-items-center bg-slate-900">
           <Loader2 className="h-10 w-10 animate-spin text-white" aria-hidden="true" />
         </div>}
       </div>
@@ -165,7 +175,7 @@ export default function FaceCapture({ mode, onCaptured, onComplete, challenges, 
           {clear ? 'Face detected · Clear image · Good lighting' : (progress?.quality || 'Centre your face inside the circle')}
         </p>}
         <p className="text-lg font-semibold">
-          {scanning && !clear ? 'The next step starts automatically when the ring turns green.' : message}
+          {scanning && !clear ? 'Look straight at the camera.' : message}
         </p>
       </div>
       {scanning && progress && <div className="mx-auto max-w-xs space-y-2">
@@ -173,7 +183,9 @@ export default function FaceCapture({ mode, onCaptured, onComplete, challenges, 
           {Array.from({ length: progress.totalSteps + 3 }, (_, i) =>
             <span key={i} className={'h-1.5 flex-1 rounded-full ' + (i < progress.steps + progress.samples ? 'bg-emerald-500' : 'bg-slate-200')} />)}
         </div>
-        <p className="text-xs font-semibold text-slate-600">Movements {progress.steps}/{progress.totalSteps} · Samples {progress.samples}/3</p>
+        <p className="text-xs font-semibold text-slate-600">
+          {progress.steps < progress.totalSteps ? `Step ${progress.steps + 1} of ${progress.totalSteps}` : 'Finishing scan…'}
+        </p>
       </div>}
       {phase !== 'saving' && phase !== 'done' && <button type="button" onClick={() => {
         attemptRef.current?.abort(); endCamera(); onStopped?.('Scan cancelled.');

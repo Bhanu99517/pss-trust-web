@@ -250,16 +250,16 @@ const FAILURE_PROMPTS: Record<LivenessFailure, string> = {
 };
 
 const ACTION_PROMPTS: Record<LivenessChallenge, string> = {
-  blink: 'Slowly close both eyes for a moment, then open them.',
-  'turn-left': 'Turn your head a little to your left.',
-  'turn-right': 'Turn your head a little to your right.',
+  blink: 'Blink slowly once.',
+  'turn-left': 'Turn slightly to your left.',
+  'turn-right': 'Turn slightly to your right.',
   'move-closer': 'Move your face a little closer to the camera.',
 };
 
 const RETURN_PROMPTS: Record<LivenessChallenge, string> = {
-  blink: 'Open both eyes and look straight at the camera.',
-  'turn-left': 'Return to the center and look straight at the camera.',
-  'turn-right': 'Return to the center and look straight at the camera.',
+  blink: 'Open your eyes and look ahead.',
+  'turn-left': 'Look straight ahead.',
+  'turn-right': 'Look straight ahead.',
   'move-closer': 'Return to your original distance and look straight ahead.',
 };
 
@@ -626,6 +626,27 @@ interface Baseline {
   readonly heightRatio: number;
 }
 
+function relativePose(metrics: FaceMetrics, base: Baseline, cfg: LivenessConfig) {
+  const yawDelta = metrics.yawProxy - base.yaw;
+  const scaleRatio = metrics.relativeFaceScale / base.scale;
+  const neutralYaw = Math.abs(yawDelta) <= cfg.neutralYawTolerance;
+  const boxWidthRatio = metrics.faceWidthRatio / base.widthRatio;
+  const boxHeightRatio = metrics.faceHeightRatio / base.heightRatio;
+  const boxTolerance = Math.max(0.20, cfg.neutralScaleTolerance * 1.5);
+  const neutralScale = Math.abs(scaleRatio - 1) <= cfg.neutralScaleTolerance &&
+    Math.abs(boxWidthRatio - 1) <= boxTolerance &&
+    Math.abs(boxHeightRatio - 1) <= boxTolerance;
+  const eyesOpen =
+    metrics.imageLeftEyeEAR >= base.leftEAR * cfg.blinkReopenRatio &&
+    metrics.imageRightEyeEAR >= base.rightEAR * cfg.blinkReopenRatio;
+  const eyesClosed =
+    metrics.imageLeftEyeEAR <= base.leftEAR * cfg.blinkClosedRatio &&
+    metrics.imageRightEyeEAR <= base.rightEAR * cfg.blinkClosedRatio;
+  const neutral = neutralYaw && neutralScale && eyesOpen &&
+    Math.abs(metrics.rollDegrees) <= Math.min(15, cfg.maxRollDegrees);
+  return { yawDelta, scaleRatio, neutralYaw, boxWidthRatio, boxHeightRatio, neutralScale, eyesOpen, eyesClosed, neutral };
+}
+
 interface CalibrationSample {
   readonly metrics: FaceMetrics;
   readonly time: number;
@@ -886,7 +907,7 @@ export class FaceLivenessSession {
 
     if (metrics.faceWidthRatio > 0.68) {
       this.samples = [];
-      this.prompt = 'Move a little farther away to leave room for the movement challenge.';
+      this.prompt = 'Move a little farther away.';
       return;
     }
 
@@ -930,7 +951,7 @@ export class FaceLivenessSession {
       return;
     }
 
-    this.baseline = {
+    const baseline: Baseline = {
       leftEAR: median(left),
       rightEAR: median(right),
       yaw: median(yaw),
@@ -938,12 +959,18 @@ export class FaceLivenessSession {
       widthRatio: median(widths),
       heightRatio: median(heights),
     };
+    // A stable calibration can also prove the initial open-eye neutral hold.
+    // Fall back to explicit preparation when either clock or any pose disagrees.
+    const prepared = this.plan.length === 2 && this.samples.length >= 3 &&
+      calibrationElapsed >= cfg.neutralHoldMs &&
+      sampleMetrics.every(m => relativePose(m, baseline, cfg).neutral);
+    this.baseline = baseline;
     this.samples = [];
     this.status = 'challenge';
-    this.phase = 'prepare';
+    this.phase = prepared ? 'action' : 'prepare';
     this.stepAt = now;
     this.clearHold();
-    this.prompt = 'Look straight ahead and keep your eyes open.';
+    this.prompt = prepared ? ACTION_PROMPTS[this.plan[0]] : 'Look straight ahead and keep your eyes open.';
   }
 
   private updateChallenge(metrics: FaceMetrics, now: number): void {
@@ -955,23 +982,8 @@ export class FaceLivenessSession {
 
     const cfg = this.config;
     const challenge = this.plan[this.index];
-    const yawDelta = metrics.yawProxy - base.yaw;
-    const scaleRatio = metrics.relativeFaceScale / base.scale;
-    const neutralYaw = Math.abs(yawDelta) <= cfg.neutralYawTolerance;
-    const boxWidthRatio = metrics.faceWidthRatio / base.widthRatio;
-    const boxHeightRatio = metrics.faceHeightRatio / base.heightRatio;
-    const boxTolerance = Math.max(0.20, cfg.neutralScaleTolerance * 1.5);
-    const neutralScale = Math.abs(scaleRatio - 1) <= cfg.neutralScaleTolerance &&
-      Math.abs(boxWidthRatio - 1) <= boxTolerance &&
-      Math.abs(boxHeightRatio - 1) <= boxTolerance;
-    const eyesOpen =
-      metrics.imageLeftEyeEAR >= base.leftEAR * cfg.blinkReopenRatio &&
-      metrics.imageRightEyeEAR >= base.rightEAR * cfg.blinkReopenRatio;
-    const eyesClosed =
-      metrics.imageLeftEyeEAR <= base.leftEAR * cfg.blinkClosedRatio &&
-      metrics.imageRightEyeEAR <= base.rightEAR * cfg.blinkClosedRatio;
-    const neutral = neutralYaw && neutralScale && eyesOpen &&
-      Math.abs(metrics.rollDegrees) <= Math.min(15, cfg.maxRollDegrees);
+    const { yawDelta, scaleRatio, neutralYaw, boxWidthRatio, boxHeightRatio, neutralScale,
+      eyesOpen, eyesClosed, neutral } = relativePose(metrics, base, cfg);
 
     if (this.phase === 'prepare') {
       this.prompt = 'Look straight ahead and keep both eyes open.';
@@ -1072,9 +1084,12 @@ export class FaceLivenessSession {
         this.lastReadyMetrics = null;
         this.prompt = 'Capture challenges completed. Continue to independent face verification.';
       } else {
-        this.phase = 'prepare';
+        // The return just proved the same three-frame neutral hold required
+        // for preparation. Never reuse any action or closure evidence.
+        this.phase = this.plan.length === 2 ? 'action' : 'prepare';
         this.stepAt = now;
-        this.prompt = 'Look straight ahead and keep both eyes open.';
+        this.prompt = this.phase === 'action'
+          ? ACTION_PROMPTS[this.plan[this.index]] : 'Look straight ahead and keep both eyes open.';
       }
     }
   }
