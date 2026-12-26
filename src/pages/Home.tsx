@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { CheckCircle2, ArrowRight, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
+import { CheckCircle2, ArrowRight, ChevronLeft, ChevronRight, ExternalLink, Pause, Play } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 const About = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/aff82b67-7639-4645-833e-b9d51e5441e6.jpg";
@@ -14,6 +14,8 @@ const About_3 = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/publ
 const About_4 = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/3e5bcc9c-59e6-44eb-9016-076f7cbfadfd.jpg";
 
 const About_5 = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/739400e4-e418-4e8a-9c42-cddfa08d7544.jpg";
+
+const pledgePoster = '/images/promise-to-practice.webp';
 
 const supportServices = [
   'Educational support through graduation and postgraduate studies',
@@ -39,6 +41,13 @@ export default function Home() {
   const [isCarouselFocused, setIsCarouselFocused] = useState(false);
   const carouselRef = useRef<HTMLDivElement>(null);
   const prefersReducedMotion = useReducedMotion();
+
+  // The homepage mounts after the browser's initial fragment navigation.
+  useEffect(() => {
+    if (window.location.hash !== '#student-pledge') return;
+    const frame = requestAnimationFrame(() => document.getElementById('student-pledge')?.scrollIntoView());
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   // Avoid rotating and fetching photographs while the carousel is off-screen.
   useEffect(() => {
@@ -401,6 +410,49 @@ export default function Home() {
             </div>
           </div>
         </div>
+
+        <section id="student-pledge" aria-labelledby="pledge-heading" className="mx-auto mt-12 max-w-2xl scroll-mt-24 lg:mt-20">
+          <h3 id="pledge-heading" className="mb-6 text-center font-serif text-2xl font-bold text-slate-900 sm:text-3xl">
+            Student Pledge
+          </h3>
+          <a
+            href={pledgePoster}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group block rounded-xl text-center text-sm font-semibold text-teal-700 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700"
+          >
+            <img
+              src={pledgePoster}
+              alt="Promise To Practice, the ten commitments of PSS Trust students"
+              width={1131}
+              height={1600}
+              loading="lazy"
+              decoding="async"
+              className="h-auto w-full cursor-zoom-in rounded-xl border border-slate-200 shadow-sm"
+            />
+            <span className="inline-flex items-center gap-2 py-3 group-hover:underline">
+              Open full-size poster
+              <ExternalLink className="h-4 w-4" aria-hidden="true" />
+              <span className="sr-only">in a new tab</span>
+            </span>
+          </a>
+          <details className="mt-2 border-y border-slate-200">
+            <summary className="cursor-pointer py-4 font-semibold text-slate-800">Read the pledge as text</summary>
+            <p className="mb-3 font-semibold text-slate-900">I Promise that</p>
+            <ol className="list-decimal space-y-3 pb-6 pl-6 leading-relaxed text-slate-700 marker:font-semibold marker:text-teal-700">
+              <li>I Have joined the trust to increase my subject knowledge and to acquire the qualities of a good citizen.</li>
+              <li>I will keep my environment clean both in the trust and in the house and shall not waste trust materials such as food, paper water etc.</li>
+              <li>I shall not involve in any bad activities that injures the feelings of my fellow beings.</li>
+              <li>I treat girls of the trust as my own sisters and the boys as my own brothers.</li>
+              <li>I will attend regularly without late and all the meetings and functions of the trust and will perform any job given by the trust chairman.</li>
+              <li>I will not give false excuses for my absence and I do not take trust as a shelter place.</li>
+              <li>I don't utilize more than half an hour for my rest and recreation purpose.</li>
+              <li>I respect my parents and elders of my family and faculty members of the trust.</li>
+              <li>I will inform my parents and trust chairman of my whereabouts in case I am not in both places.</li>
+              <li>I shall be ever grateful for the services rendered by the trust to me and continue to participate in trust activities in future.</li>
+            </ol>
+          </details>
+        </section>
       </section>
 
       {/* Shortcuts to Success Stories & Gallery */}
