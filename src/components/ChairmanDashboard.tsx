@@ -259,7 +259,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
     const role = person.role === 'super_incharge' ? 'Super Incharge' : 'Branch Incharge';
     const details = [person.email, role, branches.join(', ')].join(' · ');
     if (!confirm('Have you independently verified this person and their assigned branches?\n\n' + details +
-      '\n\nApprove login, dashboard access and face attendance for these branches? Staff can review older registrations and supervise geofenced scans.')) return;
+      '\n\nApprove login, dashboard access and face attendance for these branches? Staff can supervise geofenced scans and withdraw face check-in access.')) return;
     void savePortal('approve-staff-login', {
       id: person.id, email: person.email, role: person.role, branches, verified: true,
     }, () => alert('Staff access approved. They can now use staff sign-in.'));

@@ -7,11 +7,6 @@ type Preview = {
   ticket: string;
   displayName: string;
   block: string | null;
-  branchName?: string;
-  todayDate?: string;
-  legacy?: boolean;
-  reviewed?: boolean;
-  guardian?: boolean;
 };
 type Scan = { ticket: string; plan: LivenessChallenge[] };
 type Receipt = { fullName: string; date: string; outcome: 'recorded' | 'already-present' };
@@ -19,15 +14,10 @@ type Receipt = { fullName: string; date: string; outcome: 'recorded' | 'already-
 const help: Record<string,string> = {
   no_geofence: 'Branch coordinates or radius need attention. Ask the chairman to check Branches → Edit Branch Geofence.',
   not_registered: 'This student needs a valid face registration before attendance can be marked.',
-  review_required: 'Review the original face registration and documented permission before enabling check-in.',
   consent_required: 'This registration is inactive. Please contact the Trust about permission or re-enrollment.',
   existing_record: 'This student already has a record for today. It will not be overwritten.',
 };
 const baseButton = 'inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed';
-const button = baseButton + ' bg-slate-900 hover:bg-slate-800';
-const check = 'mt-1 h-5 w-5 shrink-0 accent-emerald-700';
-const label = 'flex items-start gap-3 text-sm leading-6 text-slate-700';
-
 async function request<T>(body: Record<string, unknown>, signal: AbortSignal): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -77,29 +67,24 @@ function locate(signal: AbortSignal) {
   });
 }
 
-export default function FaceAttendance({ mode }: { mode: 'check-in' | 'review' }) {
-  const reviewMode = mode === 'review';
+export default function FaceAttendance() {
   const [id, setId] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [scan, setScan] = useState<Scan | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [locating, setLocating] = useState(false);
   const screen = useRef<HTMLDialogElement>(null);
-  const [verified, setVerified] = useState(false);
-  const [guardian, setGuardian] = useState(false);
-  const [until, setUntil] = useState('');
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const trustId = id.trim();
   const busy = !!pending || !!scan;
-  const reviewing = pending === 'Updating permission…';
-  const base = { trustId, self: !reviewMode };
+  const base = { trustId, self: true };
 
   function clear() {
     setPreview(null); setScan(null); setReceipt(null); setError('');
-    setVerified(false); setGuardian(false); setUntil(''); setLocating(false);
+    setLocating(false);
   }
   const secondScreen = locating || !!scan || !!receipt;
   useEffect(() => {
@@ -132,7 +117,7 @@ export default function FaceAttendance({ mode }: { mode: 'check-in' | 'review' }
     if (!trustId) return;
     const timer = window.setTimeout(() => void run('Looking up student…', lookup), 600);
     return () => window.clearTimeout(timer);
-  }, [id, reviewMode]);
+  }, [id]);
 
   async function run(message: string, task: (signal: AbortSignal) => Promise<void>) {
     if (active.current || busy) return;
@@ -158,18 +143,8 @@ export default function FaceAttendance({ mode }: { mode: 'check-in' | 'review' }
     signal.throwIfAborted();
     clear(); setPreview(result);
   }
-  function review(approve: boolean) {
-    if (!reviewMode || !preview?.legacy) return;
-    if (!approve && !window.confirm('Disable face attendance for this student? Attendance history will be kept.')) return;
-    void run('Updating permission…', async signal => {
-      await request({ ...base, ticket: preview.ticket, ...(approve
-        ? { action: 'face-approve', verified, guardian, until }
-        : { action: 'face-withdraw' }) }, signal);
-      await lookup(signal);
-    });
-  }
   function mark() {
-    if (reviewMode || !preview || preview.block || busy || active.current) return;
+    if (!preview || preview.block || busy || active.current) return;
     setLocating(true);
     void run('Checking your branch location…', async signal => {
       const location = await locate(signal);
@@ -212,7 +187,7 @@ export default function FaceAttendance({ mode }: { mode: 'check-in' | 'review' }
             </div>
             <h2 role="status" className="text-xl font-bold">Checking your branch location…</h2>
             <p className="text-sm text-slate-600">Allow precise location. The camera opens once you’re inside the branch boundary.</p>
-            <button type="button" onClick={() => { cancel(); setError('Location check cancelled.'); }} className={button}>Cancel</button>
+            <button type="button" onClick={() => { cancel(); setError('Location check cancelled.'); }} className={baseButton + ' bg-slate-900 hover:bg-slate-800'}>Cancel</button>
           </>
         ) : scan && (
           <>
@@ -236,10 +211,10 @@ export default function FaceAttendance({ mode }: { mode: 'check-in' | 'review' }
           <IdCard aria-hidden="true" className="absolute left-4 top-4 h-5 w-5 text-slate-500" />
           <input id="attendance-sid" ref={input} type="text" required autoComplete="off" autoCapitalize="characters"
             enterKeyHint="done" spellCheck={false} maxLength={80} placeholder="Enter your student ID"
-            disabled={reviewing} value={id} onChange={event => { cancel(); setId(event.target.value); }}
+            value={id} onChange={event => { cancel(); setId(event.target.value); }}
             onKeyDown={event => { if (event.key === 'Enter') input.current?.blur(); }}
             className="w-full rounded-xl border border-slate-300 px-12 py-3.5 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100" />
-          {!!id && <button type="button" aria-label="Clear student ID" disabled={reviewing}
+          {!!id && <button type="button" aria-label="Clear student ID"
             className="absolute right-0 top-0 grid h-full w-12 place-items-center text-slate-500"
             onClick={() => { cancel(); setId(''); input.current?.focus(); }}><X className="h-5 w-5" /></button>}
         </div>
@@ -251,47 +226,19 @@ export default function FaceAttendance({ mode }: { mode: 'check-in' | 'review' }
             <button type="button" className="font-semibold underline" onClick={() => void run('Looking up student…', lookup)}>Retry lookup</button>
           </div>
           : preview ? <div className="rounded-xl bg-slate-50 px-4 py-3">
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{reviewMode ? 'Student name' : 'Student initials'}</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Student initials</div>
               <p className="break-words text-xl font-bold text-slate-900">{preview.displayName}</p>
-              {reviewMode && <p className="text-sm text-slate-600">{preview.branchName}</p>}
             </div>
-          : <p className="text-sm leading-6 text-slate-500">{reviewMode ? 'Enter the complete ID to see the student’s name and branch.' : 'Your initials appear here after you enter your full ID.'}</p>}
+          : <p className="text-sm leading-6 text-slate-500">Your initials appear here after you enter your full ID.</p>}
       </div>
-      {preview && <>
-          {preview.block && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{help[preview.block] || 'Please contact your branch staff.'}</p>}
-          {reviewMode && preview.legacy && preview.block === 'review_required' && (
-            <fieldset disabled={busy} className="space-y-3 rounded-2xl border border-slate-200 p-4">
-              <legend className="px-1 font-semibold">Verify older registration</legend>
-              <label className={label}><input className={check} type="checkbox" checked={verified} onChange={e => setVerified(e.target.checked)} />
-                I checked this student’s identity and original registration in person and confirmed current documented permission for face and location checks.</label>
-              {preview.guardian && <label className={label}><input className={check} type="checkbox" checked={guardian} onChange={e => setGuardian(e.target.checked)} />
-                I also verified documented guardian permission.</label>}
-              <label className="block text-sm text-slate-700">Permission valid through (up to one year)
-                <input className="mt-1 block rounded-lg border border-slate-300 p-2" type="date" min={preview.todayDate} value={until} onChange={e => setUntil(e.target.value)} /></label>
-              <button type="button" className={button} onClick={() => review(true)} disabled={!verified || (preview.guardian && !guardian) || !until}>Enable face check-in</button>
-            </fieldset>
-          )}
-      </>}
-      {reviewMode ? (
-        preview && (
-          <div className="space-y-3 text-sm">
-            {!preview.block && <p className="font-semibold text-emerald-800">Face check-in is enabled.</p>}
-            {preview.legacy && preview.reviewed && (
-              <button type="button" onClick={() => review(false)} disabled={busy} className="text-slate-700 underline">Withdraw face attendance approval</button>
-            )}
-          </div>
-        )
-      ) : (
-        <>
-          <button type="button" aria-describedby="face-consent" disabled={!preview || !!preview.block || busy}
-            className={baseButton + ' w-full bg-emerald-700 py-4 hover:bg-emerald-800'} onClick={mark}>
-            <ScanFace className="h-5 w-5" aria-hidden="true" />Mark Attendance
-          </button>
-          <p id="face-consent" className="text-center text-xs leading-5 text-slate-600">
-            By tapping Mark Attendance, I agree to a face and location check at my branch. Live images and GPS coordinates are not saved.
-          </p>
-        </>
-      )}
+      {preview?.block && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{help[preview.block] || 'Please contact your branch staff.'}</p>}
+      <button type="button" aria-describedby="face-consent" disabled={!preview || !!preview.block || busy}
+        className={baseButton + ' w-full bg-emerald-700 py-4 hover:bg-emerald-800'} onClick={mark}>
+        <ScanFace className="h-5 w-5" aria-hidden="true" />Mark Attendance
+      </button>
+      <p id="face-consent" className="text-center text-xs leading-5 text-slate-600">
+        By tapping Mark Attendance, I agree to a face and location check at my branch. Live images and GPS coordinates are not saved.
+      </p>
     </div>
   );
 }

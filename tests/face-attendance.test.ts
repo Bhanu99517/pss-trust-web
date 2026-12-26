@@ -33,6 +33,10 @@ assert.equal((await post(search, '', 'https://example.invalid')).status, 403);
 assert.equal((await post({ ...search, source: ticket })).status, 400);
 assert.equal((await post({ ...search, action: 'face-approve', ticket, verified: true })).status, 400);
 assert.equal((await post({ action: 'mark-present', studentId: ticket, attestation: 'observed-in-person' }, staff)).status, 400);
+// Retired approval requests must be rejected even with a valid staff cookie.
+assert.equal((await post({ ...search, action: 'face-approve', self: false, ticket,
+  verified: true, guardian: true, until: '2027-01-01' }, staff)).status, 400);
+assert.equal((await post({ ...search, action: 'face-withdraw', ticket })).status, 400);
 assert.equal(calls, 0);
 const guest = await post(search, staff);
 assert.equal(last.p_session_hash, null);
@@ -60,8 +64,10 @@ databaseReply = { ok: false, errorCode: 'no_match' };
 assert.equal((await post(finish, cookie)).status, 422);
 assert.ok(finish.samples.every(row => row.every(n => n === 0)));
 databaseReply = { ok: true, displayName: 'Synthetic Person', ticket, block: null, branchName: 'Example',
-  legacy: true, reviewed: true, guardian: false, todayDate: '2026-12-25' };
+  legacy: true, canWithdraw: true };
 assert.equal((await post({ ...search, self: false }, staff)).data.displayName, 'Synthetic Person');
 assert.ok(last.p_session_hash);
 assert.equal(last.p_operation.visitor, undefined);
+databaseReply = { ok: true, withdrawn: true };
+assert.equal((await post({ ...search, action: 'face-withdraw', self: false, ticket }, staff)).data.withdrawn, true);
 console.log('PASS staff isolation, guest initials, location, restricted payloads and sample cleanup.');

@@ -103,9 +103,7 @@ END;
 $$;
 REVOKE ALL ON FUNCTION pss_face_private.attendance_matches(float8[],jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
--- Earlier registrations are not automatically approved. Record a separate,
--- time-limited, branch-specific review of documented permission and identity.
--- Any subsequent change to that face row invalidates the review.
+-- Preserve previous decisions, including withdrawals. No new staff reviews.
 CREATE TABLE IF NOT EXISTS pss_face_private.attendance_reviews (
   student_id uuid PRIMARY KEY REFERENCES public.students(id) ON DELETE CASCADE,
   branch_name text NOT NULL, template_revision text NOT NULL,
@@ -117,6 +115,41 @@ CREATE TABLE IF NOT EXISTS pss_face_private.attendance_reviews (
 ALTER TABLE pss_face_private.attendance_reviews ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON pss_face_private.attendance_reviews FROM PUBLIC,anon,authenticated,service_role;
 
+-- Freeze the existing registrations exactly once. Reruns never enroll later
+-- imports, re-enable withdrawn students or bless a replaced face template.
+-- The student accepts the face and location check for each visit. Guardian
+-- authorization must be documented separately and is never inferred from a face.
+DO $existing$
+BEGIN
+  IF to_regclass('pss_face_private.attendance_existing') IS NULL THEN
+    CREATE TABLE pss_face_private.attendance_existing (
+      student_id uuid PRIMARY KEY REFERENCES public.students(id) ON DELETE CASCADE,
+      branch_name text NOT NULL,
+      template_revision text NOT NULL,
+      included_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+      guardian_until date,
+      withdrawn_at timestamptz
+    );
+    INSERT INTO pss_face_private.attendance_existing(student_id,branch_name,template_revision)
+      SELECT s.id,s.trust_branch,f.xmin::text
+      FROM public.students s JOIN public.attendance_faces f ON f.student_id=s.id
+      WHERE f.pss_verification_status='legacy-unverified' AND f.pss_consent_id IS NULL
+        AND f.pss_verified_enrollment_id IS NULL AND nullif(btrim(s.trust_id),'') IS NOT NULL
+        AND nullif(btrim(s.trust_branch),'') IS NOT NULL
+        AND lower(btrim(coalesce(to_jsonb(s)->>'status',''))) IN ('','active','pending')
+        AND pss_face_private.parse_descriptor(to_jsonb(f.face_descriptor)) IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM pss_face_private.attendance_reviews r WHERE r.student_id=s.id)
+        AND NOT EXISTS(SELECT 1 FROM pss_face_private.consents c WHERE c.student_id=s.id
+          AND (c.revoked_at IS NOT NULL OR c.expires_at<=clock_timestamp()))
+        AND NOT EXISTS(SELECT 1 FROM pss_face_private.audit l WHERE l.student_id=s.id
+          AND l.event IN ('attendance-review-withdrawn','consent-withdrawn'))
+      FOR SHARE OF s,f;
+  END IF;
+END;
+$existing$;
+ALTER TABLE pss_face_private.attendance_existing ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON pss_face_private.attendance_existing FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.pss_face_attendance(p_session_hash text,p_operation jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE
@@ -126,17 +159,17 @@ DECLARE
   caller uuid; login_id uuid; visitor_id uuid; actor_id uuid; account_expiry timestamptz;
   today date:=(clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date;
   st record; f record; t pss_face_private.attendance_scans%ROWTYPE;
-  reference_face float8[]; review_ok boolean:=false; legacy boolean:=false;
-  need_guardian boolean; permitted_until date; problem text; existing_status text;
+  reference_face float8[]; eligible boolean:=false; legacy boolean:=false;
+  need_guardian boolean; problem text; existing_status text;
   plan_out jsonb; new_id uuid; initials text; outcome text:='recorded';
 BEGIN
   IF action_name IS NULL OR action_name NOT IN
-    ('face-preview','face-approve','face-withdraw','face-start','face-complete')
+    ('face-preview','face-withdraw','face-start','face-complete')
     OR sid IS NULL OR length(sid) NOT BETWEEN 1 AND 80 THEN
     RETURN pss_face_private.denied('invalid_request');
   END IF;
   IF guest THEN
-    IF action_name IN ('face-approve','face-withdraw') THEN RETURN pss_face_private.denied('forbidden'); END IF;
+    IF action_name='face-withdraw' THEN RETURN pss_face_private.denied('forbidden'); END IF;
     visitor_id:=(p_operation->>'visitor')::uuid;
     caller:=(p_operation->>'source')::uuid;
     IF visitor_id IS NULL OR caller IS NULL THEN RETURN pss_face_private.denied('unauthenticated'); END IF;
@@ -166,7 +199,7 @@ BEGIN
   END IF;
   IF NOT guest THEN
     -- Face-only authorization: assigned branch plus explicit current dashboard
-    -- approval. A view grant by itself never permits attendance or a review.
+    -- approval. A view grant by itself never permits attendance or withdrawal.
     PERFORM 1 FROM pss_face_private.auth_accounts a
       JOIN pss_face_private.principals p ON p.id=a.principal_id
       JOIN pss_face_private.dashboard_read_grants d USING (principal_id,account_version)
@@ -187,7 +220,7 @@ BEGIN
 
   IF action_name<>'face-preview' THEN
     -- A ticket identifies one student, browser/session, branch, day and exact
-    -- template revision. Consume before processing a completion or review.
+    -- template revision. Consume before processing a completion or withdrawal.
     DELETE FROM pss_face_private.attendance_scans s
       WHERE s.ticket=(p_operation->>'ticket')::uuid
         AND s.session_id IS NOT DISTINCT FROM login_id AND s.visitor IS NOT DISTINCT FROM visitor_id
@@ -218,35 +251,38 @@ BEGIN
       AND f.pss_verified_enrollment_id IS NULL
       AND NOT EXISTS(SELECT 1 FROM pss_face_private.consents c WHERE c.student_id=st.id
            AND (c.revoked_at IS NOT NULL OR c.expires_at<=clock_timestamp()))
-      AND NOT EXISTS(SELECT 1 FROM pss_face_private.audit l WHERE l.student_id=st.id AND l.event='consent-withdrawn')
+      AND NOT EXISTS(SELECT 1 FROM pss_face_private.audit l WHERE l.student_id=st.id
+          AND l.event IN ('consent-withdrawn','attendance-review-withdrawn'))
     THEN
     legacy:=true;
-    SELECT EXISTS(SELECT 1 FROM pss_face_private.attendance_reviews r WHERE r.student_id=st.id
-      AND r.template_revision=f.revision AND r.branch_name=st.trust_branch AND r.valid_through>=today
-      AND r.withdrawn_at IS NULL AND (NOT need_guardian OR r.guardian_confirmed)) INTO review_ok;
-    IF NOT review_ok THEN problem:='review_required'; END IF;
+    -- A historical decision takes precedence. A new access record is never
+    -- created by previewing, matching a face or supplying a client flag.
+    SELECT true INTO eligible FROM pss_face_private.attendance_reviews r
+      WHERE r.student_id=st.id AND r.template_revision=f.revision AND r.branch_name=st.trust_branch
+      AND r.valid_through>=today AND r.withdrawn_at IS NULL AND (NOT need_guardian OR r.guardian_confirmed)
+      FOR SHARE;
+    IF NOT FOUND AND NOT EXISTS(SELECT 1 FROM pss_face_private.attendance_reviews r WHERE r.student_id=st.id) THEN
+      SELECT true INTO eligible FROM pss_face_private.attendance_existing x
+        WHERE x.student_id=st.id AND x.branch_name=st.trust_branch AND x.template_revision=f.revision
+        AND x.withdrawn_at IS NULL AND (NOT need_guardian OR x.guardian_until>=today OR EXISTS(
+          SELECT 1 FROM pss_face_private.consents c WHERE c.student_id=st.id AND c.guardian_verified
+            AND pss_face_private.consent_valid(c.id,st.id,clock_timestamp())))
+        FOR SHARE OF x;
+    END IF;
+    eligible:=coalesce(eligible,false);
+    IF NOT eligible THEN problem:='consent_required'; END IF;
   ELSE problem:='consent_required';
   END IF;
 
-  IF action_name='face-approve' THEN
-    IF NOT legacy OR review_ok OR p_operation->'verified' IS DISTINCT FROM 'true'::jsonb
-       OR (need_guardian AND p_operation->'guardian' IS DISTINCT FROM 'true'::jsonb)
-       OR p_operation->>'until' IS NULL THEN RETURN pss_face_private.denied('consent_required'); END IF;
-    permitted_until:=(p_operation->>'until')::date;
-    IF permitted_until NOT BETWEEN today AND today+365 THEN RETURN pss_face_private.denied('invalid_date'); END IF;
-    INSERT INTO pss_face_private.attendance_reviews(student_id,branch_name,template_revision,reviewer,valid_through,guardian_confirmed)
-      VALUES(st.id,st.trust_branch,f.revision,actor_id,permitted_until,need_guardian)
-    ON CONFLICT(student_id) DO UPDATE SET branch_name=excluded.branch_name,template_revision=excluded.template_revision,
-      reviewer=excluded.reviewer,valid_through=excluded.valid_through,guardian_confirmed=excluded.guardian_confirmed,
-      reviewed_at=clock_timestamp(),withdrawn_at=NULL;
-    PERFORM pss_face_private.add_audit(actor_id,st.id,NULL,'attendance-registration-reviewed');
-    RETURN jsonb_build_object('ok',true,'reviewed',true);
-  ELSIF action_name='face-withdraw' THEN
-    IF NOT legacy THEN RETURN pss_face_private.denied('invalid_state'); END IF;
-    UPDATE pss_face_private.attendance_reviews SET withdrawn_at=clock_timestamp() WHERE student_id=st.id;
+  IF action_name='face-withdraw' THEN
+    IF NOT legacy OR NOT eligible THEN RETURN pss_face_private.denied('invalid_state'); END IF;
+    UPDATE pss_face_private.attendance_existing SET withdrawn_at=clock_timestamp()
+      WHERE student_id=st.id AND withdrawn_at IS NULL;
+    UPDATE pss_face_private.attendance_reviews SET withdrawn_at=clock_timestamp()
+      WHERE student_id=st.id AND withdrawn_at IS NULL;
     DELETE FROM pss_face_private.attendance_scans WHERE student_id=st.id;
     PERFORM pss_face_private.add_audit(actor_id,st.id,NULL,'attendance-review-withdrawn');
-    RETURN jsonb_build_object('ok',true,'reviewed',false);
+    RETURN jsonb_build_object('ok',true,'withdrawn',true);
   END IF;
   IF guest AND problem IS NOT NULL THEN RETURN pss_face_private.denied('student_unavailable'); END IF;
   IF action_name='face-preview' THEN
@@ -264,7 +300,7 @@ BEGIN
       RETURN jsonb_build_object('ok',true,'displayName',initials,'ticket',new_id,'block',problem);
     END IF;
     RETURN jsonb_build_object('ok',true,'displayName',st.full_name,'branchName',st.trust_branch,
-      'ticket',new_id,'block',problem,'legacy',legacy,'reviewed',review_ok,'guardian',need_guardian,'todayDate',today);
+      'ticket',new_id,'block',problem,'legacy',legacy,'canWithdraw',legacy AND eligible);
   END IF;
   IF problem IS NOT NULL THEN RETURN pss_face_private.denied(problem); END IF;
   IF p_operation->'location' IS NULL THEN RETURN pss_face_private.denied('location_invalid'); END IF;

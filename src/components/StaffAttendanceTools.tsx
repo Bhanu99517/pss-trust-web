@@ -1,26 +1,16 @@
-import FaceAttendance from './FaceAttendance';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarDays, ScanFace, ClipboardCheck, Loader2, RefreshCw, Search, AlertCircle } from 'lucide-react';
+import { CalendarDays, ClipboardCheck, Loader2, RefreshCw, Search, AlertCircle } from 'lucide-react';
 
-// Only mounted inside a verified staff dashboard. Closing either panel
-// unmounts it and drops any names, pending requests and branch data.
+// Roster data is discarded on close. Student check-in never mounts this panel.
 export default function StaffAttendanceTools() {
-  const [panel, setPanel] = useState<'review' | 'roster' | null>(null);
+  const [open, setOpen] = useState(false);
   return (
     <section className="space-y-4" aria-label="Attendance management">
-      <div className="flex flex-wrap gap-3">
-        <button type="button" className={SECONDARY} aria-expanded={panel === 'review'}
-          onClick={() => setPanel(panel === 'review' ? null : 'review')}>
-          <ScanFace className="h-5 w-5" aria-hidden="true" /> Verify older registration
-        </button>
-        <button type="button" className={SECONDARY} aria-expanded={panel === 'roster'}
-          onClick={() => setPanel(panel === 'roster' ? null : 'roster')}>
-          <ClipboardCheck className="h-5 w-5" aria-hidden="true" /> View branch roster
-        </button>
-      </div>
-      {panel === 'review' && <div className="max-w-xl"><FaceAttendance mode="review" /></div>}
-      {panel === 'roster' && <StaffRoster />}
+      <button type="button" className={SECONDARY} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ClipboardCheck className="h-5 w-5" aria-hidden="true" /> {open ? 'Close branch roster' : 'View branch roster'}
+      </button>
+      {open && <StaffRoster />}
     </section>
   );
 }
@@ -34,6 +24,8 @@ type Student = { studentId: string; trustId: string; fullName: string; branchNam
 type Roster = { branchName: string; todayDate: string; students: Student[]; nextCursor: string | null };
 type View = 'checking' | 'staff' | 'unavailable' | 'sign-in' | 'denied';
 type Operation = { action: 'list-branches' }
+  | { action: 'face-preview'; trustId: string; self: false }
+  | { action: 'face-withdraw'; trustId: string; self: false; ticket: string }
   | { action: 'staff-roster'; branchName: string; search: string; afterStudentId: string | null; limit: number };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -157,6 +149,7 @@ function StaffRoster() {
   const [roster, setRoster] = useState<Roster | null>(null);
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const active = useRef<AbortController | null>(null);
   const mounted = useRef(false);
 
@@ -164,6 +157,7 @@ function StaffRoster() {
   const busyNow = () => busy || active.current !== null;
 
   function resetRoster() {
+    setNotice('');
     setRoster(null);
     setPage(1);
   }
@@ -255,6 +249,26 @@ function StaffRoster() {
     });
   }
 
+  function withdraw(student: Student) {
+    if (busyNow() || !branch || student.branchName !== branch.branchName || student.trustId === 'ID pending') return;
+    if (!window.confirm(`Disable face check-in for ${student.fullName} (${student.trustId}) at ${student.branchName}? Attendance history will be kept. This cannot be undone here.`)) return;
+    setNotice('');
+    void run(async signal => {
+      const target = { trustId: student.trustId, self: false } as const;
+      const preview = await post('/api/attendance', { ...target, action: 'face-preview' }, signal);
+      if (!current(signal)) return;
+      if (preview.branchName !== student.branchName || preview.displayName !== student.fullName ||
+          !uuid(preview.ticket) || preview.legacy !== true || preview.canWithdraw !== true) {
+        setNotice('No active older registration is available to disable for this student.');
+        return;
+      }
+      const result = await post('/api/attendance', { ...target, action: 'face-withdraw', ticket: preview.ticket }, signal);
+      if (!current(signal)) return;
+      if (result.withdrawn !== true) invalidReply();
+      setNotice('Face check-in disabled. Attendance history has been kept.');
+    });
+  }
+
   const chooseBranch = (name: string) => {
     if (busyNow()) return;
     setBranchName(name);
@@ -321,6 +335,7 @@ function StaffRoster() {
             </div>
 
             {busy && <div role="status" className="flex items-center gap-2 text-sm text-slate-600"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Please wait for the server…</div>}
+            {notice && <p role="status" className="text-sm font-semibold text-slate-700">{notice}</p>}
             {roster && branch && (
               <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
                 <h2 className="text-lg font-semibold text-slate-900">Student roster</h2>
@@ -334,6 +349,12 @@ function StaffRoster() {
                           <p className="mt-1 break-words text-xs text-slate-500">SID: {item.trustId}</p>
                         </div>
                         <span className={'rounded-full px-3 py-1 text-xs font-medium ' + (item.todayStatus === 'present' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600')}>{statusLabel(item.todayStatus)}</span>
+                        {item.trustId !== 'ID pending' && (
+                          <button type="button" className="text-xs text-slate-600 underline" disabled={busy}
+                            aria-label={'Disable face check-in for ' + item.fullName} onClick={() => withdraw(item)}>
+                            Disable face check-in
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>

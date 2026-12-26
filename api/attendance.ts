@@ -48,8 +48,6 @@ const ERROR_MAP = {
   scan_expired: [409, 'This scan expired or was already used. Search for the student again.'],
   consent_required: [403, 'Current permission for face attendance is required. Please contact branch staff.'],
   not_registered: [409, 'No usable face registration. Please contact branch staff.'],
-  review_required: [409, 'Branch staff must review the original registration before use.'],
-  invalid_date: [400, 'Choose the documented expiry date, from today to one year ahead.'],
   no_match: [422, 'The face did not match this ID. Check the ID and retry in good light.'],
   setup_required: [503, 'Face attendance setup is pending. Ask the administrator to install PSS-Face-Attendance.sql.'],
   unauthenticated: [401, 'A verified session is required. Please sign in again.'],
@@ -441,11 +439,6 @@ function faceOperation(body: JsonRecord): JsonRecord {
   }
   base.push('ticket');
   const ticket = requestUuid(body.ticket);
-  if (action === 'face-approve' && !self) {
-    fields(body, [...base, 'verified', 'guardian', 'until']);
-    if (body.verified !== true || typeof body.guardian !== 'boolean' || !isDate(body.until)) throw invalidRequest();
-    return { ...common, ticket, verified: true, guardian: body.guardian, until: body.until };
-  }
   if (action === 'face-withdraw' && !self) {
     fields(body, base);
     return { ...common, ticket };
@@ -491,19 +484,18 @@ function faceReceipt(data: unknown, action: unknown, self: boolean) {
   if (data.ok === false) throw databaseRejection(data.errorCode);
   if (data.ok !== true) throw unavailable();
   if (action === 'face-preview') {
-    const { displayName, branchName, ticket, block, legacy, reviewed, guardian } = data;
+    const { displayName, branchName, ticket, block, legacy } = data;
     if (!isUuid(ticket) || !textField(displayName, self ? 12 : 200) ||
         !(block === null || (typeof block === 'string' && Object.hasOwn(ERROR_MAP, block)))) throw unavailable();
     const basic = { success: true, ticket, displayName, block };
     if (self) return basic;
-    if (!textField(branchName, 120) || ![legacy, reviewed, guardian].every(v => typeof v === 'boolean')) throw unavailable();
-    return { ...basic, branchName, legacy, reviewed, guardian, todayDate: receiptDate(data.todayDate) };
+    if (!textField(branchName, 120) || typeof legacy !== 'boolean') throw unavailable();
+    return { ...basic, branchName, legacy, canWithdraw: legacy && data.canWithdraw === true };
   }
   if (action === 'face-start' && isUuid(data.ticket) && validPlan(data.plan)) {
     return { success: true, ticket: data.ticket, plan: data.plan };
   }
-  if (!self && (action === 'face-approve' || action === 'face-withdraw') &&
-      data.reviewed === (action === 'face-approve')) return { success: true, reviewed: data.reviewed };
+  if (!self && action === 'face-withdraw' && data.withdrawn === true) return { success: true, withdrawn: true };
   if (action === 'face-complete' && textField(data.fullName, 200) && data.status === 'present' &&
       (data.outcome === 'recorded' || data.outcome === 'already-present')) {
     return { success: true, fullName: data.fullName, date: receiptDate(data.date), outcome: data.outcome };
