@@ -160,7 +160,10 @@ export default function FaceCapture({ mode, onCaptured, onComplete, challenges, 
 
   if (mode === 'verify' && challenges) {
     const clear = scanning && progress?.qualityReady === true;
-    const ring = !scanning ? 'border-slate-300 ring-slate-100'
+    // Green means the detector is ready for the blink. Showing green during
+    // open-eye calibration prompted students to blink before it could count.
+    const preparing = clear && progress.stage === 'preparing';
+    const ring = !scanning || preparing ? 'border-slate-300 ring-slate-100'
       : clear ? 'border-emerald-500 ring-emerald-100' : 'border-red-500 ring-red-100';
     return <div className="space-y-5 text-center">
       <div className={'relative mx-auto aspect-square w-full max-w-[min(300px,43dvh)] overflow-hidden rounded-full border-[6px] bg-slate-950 ring-4 transition-colors ' + ring}>
@@ -171,8 +174,9 @@ export default function FaceCapture({ mode, onCaptured, onComplete, challenges, 
         </div>}
       </div>
       <div role="status" aria-live="polite" className="min-h-24 space-y-2">
-        {scanning && <p className={'text-sm font-semibold ' + (clear ? 'text-emerald-700' : 'text-red-700')}>
-          {clear ? 'Face detected · Clear image · Good lighting' : (progress?.quality || 'Centre your face inside the circle')}
+        {scanning && <p className={'text-sm font-semibold ' + (preparing ? 'text-slate-600' : clear ? 'text-emerald-700' : 'text-red-700')}>
+          {preparing ? 'Wait for the green ring' :
+            clear ? 'Face detected · Clear image · Good lighting' : (progress?.quality || 'Centre your face inside the circle')}
         </p>}
         <p className="text-lg font-semibold">
           {scanning && !clear ? 'Look straight at the camera.' : message}

@@ -9,7 +9,7 @@ import {
 } from './faceModels.ts';
 
 export interface FaceCaptureProgress {
-  stage: 'challenge' | 'sampling' | 'presentation';
+  stage: 'preparing' | 'challenge' | 'sampling' | 'presentation';
   message: string;
   steps: number;
   totalSteps: number;
@@ -103,9 +103,11 @@ function waitForFreshFrame(
 
 function progress(state: LivenessProgress, scan: FaceScanResult, samples: number): FaceCaptureProgress {
   const sampling = state.status === 'complete';
+  const preparing = state.totalSteps === 1 && (state.phase === 'calibration' || state.phase === 'prepare');
+  const hold = state.totalSteps === 1 ? 'Blink detected. Hold still.' : 'Hold still and look straight ahead.';
   return {
-    stage: sampling ? 'sampling' : 'challenge',
-    message: sampling ? 'Hold still and look straight ahead.' : state.prompt,
+    stage: sampling ? 'sampling' : preparing ? 'preparing' : 'challenge',
+    message: sampling ? hold : state.prompt,
     steps: state.completedSteps,
     totalSteps: state.totalSteps,
     samples,

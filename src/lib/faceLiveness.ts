@@ -652,6 +652,20 @@ function relativePose(metrics: FaceMetrics, base: Baseline, cfg: LivenessConfig)
   return { yawDelta, scaleRatio, neutralYaw, boxWidthRatio, boxHeightRatio, neutralScale, eyesOpen, eyesClosed, neutral };
 }
 
+// Attendance-only timing. A phone can process fewer frames than its camera
+// delivers. A short blink needs a distinct open → deep dip → open sequence,
+// with both eyes moving together and a steady face on BOTH sides of the dip.
+function steadyEyes(a: FaceMetrics, b: FaceMetrics) {
+  return Math.hypot(a.centerX - b.centerX, a.centerY - b.centerY) <= 0.05 &&
+    Math.abs(a.yawProxy - b.yawProxy) <= 0.06 &&
+    Math.abs(a.rollDegrees - b.rollDegrees) <= 6 &&
+    Math.abs(a.relativeFaceScale / b.relativeFaceScale - 1) <= 0.09;
+}
+
+function fullyOpen(m: FaceMetrics, base: Baseline) {
+  return m.imageLeftEyeEAR >= base.leftEAR * 0.90 && m.imageRightEyeEAR >= base.rightEAR * 0.90;
+}
+
 interface CalibrationSample {
   readonly metrics: FaceMetrics;
   readonly time: number;
@@ -685,6 +699,7 @@ export class FaceLivenessSession {
   private holdMediaSince: number | null = null;
   private holdCount = 0;
   private actionAt: number | null = null;
+  private blinkDip = false;
   private latestAssessment: FaceAssessment = assessment('no-face', 0);
   private prompt = 'Look straight at the camera with your eyes open.';
 
@@ -882,7 +897,7 @@ export class FaceLivenessSession {
     if (this.status === 'calibrating') {
       this.updateCalibration(result.metrics, now);
     } else {
-      this.updateChallenge(result.metrics, now);
+      this.updateChallenge(result.metrics, now, previous, wallGap, mediaGap);
     }
     return this.getProgress();
   }
@@ -978,7 +993,9 @@ export class FaceLivenessSession {
     this.prompt = prepared ? ACTION_PROMPTS[this.plan[0]] : 'Look straight ahead and keep your eyes open.';
   }
 
-  private updateChallenge(metrics: FaceMetrics, now: number): void {
+  private updateChallenge(
+    metrics: FaceMetrics, now: number, previous: FaceMetrics | null, wallGap: number, mediaGap: number,
+  ): void {
     const base = this.baseline;
     if (!base) {
       this.fail('invalid-frame');
@@ -990,18 +1007,43 @@ export class FaceLivenessSession {
     const { yawDelta, scaleRatio, neutralYaw, boxWidthRatio, boxHeightRatio, neutralScale,
       eyesOpen, eyesClosed, neutral } = relativePose(metrics, base, cfg);
 
+    const singleBlink = this.plan.length === 1 && challenge === 'blink';
+    const prompt = singleBlink && now - (this.stepAt ?? now) >= 3000
+      ? 'Close both eyes for 1 second, then open them.'
+      : ACTION_PROMPTS[challenge];
+
     if (this.phase === 'prepare') {
       this.prompt = 'Look straight ahead and keep both eyes open.';
       if (this.hold(neutral, now, cfg.neutralHoldMs, 3)) {
         this.phase = 'action';
         this.clearHold();
-        this.prompt = ACTION_PROMPTS[challenge];
+        this.prompt = prompt;
       }
       return;
     }
 
+    const facing = neutralYaw && neutralScale && Math.abs(metrics.rollDegrees) <= 12;
+    const gap = Math.min(wallGap, mediaGap);
+    const continuous = singleBlink && previous && this.lastMediaAt !== null &&
+      Math.max(wallGap, mediaGap) <= 400 && steadyEyes(previous, metrics);
+    if (this.phase === 'action' && singleBlink) {
+      // Only the immediately following fresh, fully open frame can confirm a
+      // dip. Continue through the normal three-frame return hold below.
+      const reopened = this.blinkDip && continuous && gap >= 40 && neutral && fullyOpen(metrics, base);
+      this.blinkDip = false;
+      if (reopened) {
+        this.phase = 'return';
+        this.clearHold();
+      } else if (continuous && gap >= 80 && this.actionAt === null && facing &&
+          relativePose(previous, base, cfg).neutral && fullyOpen(previous, base) &&
+          metrics.imageLeftEyeEAR <= base.leftEAR * 0.55 &&
+          metrics.imageRightEyeEAR <= base.rightEAR * 0.55) {
+        this.blinkDip = true;
+      }
+    }
+
     if (this.phase === 'action') {
-      this.prompt = ACTION_PROMPTS[challenge];
+      this.prompt = prompt;
       let action = false;
       let holdMs = cfg.actionHoldMs;
 
@@ -1027,6 +1069,19 @@ export class FaceLivenessSession {
           // Both eyes must close after an open-eye preparation pose.
           action = eyesClosed && neutralYaw && neutralScale;
           holdMs = cfg.blinkHoldMs;
+          if (singleBlink) {
+            // Two clear closed frames can be closer than 90 ms. Smaller
+            // movements must be sustained, bilateral and distinct from jitter.
+            const left = metrics.imageLeftEyeEAR / base.leftEAR;
+            const right = metrics.imageRightEyeEAR / base.rightEAR;
+            action = facing && Math.max(left, right) <= 0.75 &&
+              base.leftEAR - metrics.imageLeftEyeEAR >= 0.045 &&
+              base.rightEAR - metrics.imageRightEyeEAR >= 0.045;
+            if (eyesClosed && continuous && relativePose(previous, base, cfg).eyesClosed) {
+              holdMs = Math.min(holdMs, 30);
+            }
+            if (!facing) this.prompt = 'Look straight ahead and keep your head still.';
+          }
           break;
         case 'turn-left':
           // For an unmirrored front-camera image, the student's own left
@@ -1056,7 +1111,7 @@ export class FaceLivenessSession {
       return;
     }
 
-    this.prompt = RETURN_PROMPTS[challenge];
+    this.prompt = singleBlink && eyesOpen ? 'Keep both eyes open.' : RETURN_PROMPTS[challenge];
 
     if (
       challenge === 'blink' &&
@@ -1128,6 +1183,7 @@ export class FaceLivenessSession {
   }
 
   private clearHold(): void {
+    this.blinkDip = false;
     this.holdSince = null;
     this.holdMediaSince = null;
     this.holdCount = 0;
