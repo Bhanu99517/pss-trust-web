@@ -519,7 +519,10 @@ async function faceRequest(req: VercelRequest, res: VercelResponse, body: JsonRe
       p_session_hash: digest, p_operation: operation,
     }).abortSignal(AbortSignal.timeout(DB_TIMEOUT_MS));
     if (error?.code === 'PGRST202' || error?.code === '42883') throw databaseRejection('setup_required');
-    if (error) throw unavailable();
+    if (error) {
+      console.error('face-rpc', body.action, error.code || error.message);
+      throw unavailable();
+    }
     res.status(200).json(faceReceipt(data, body.action, self));
   } finally {
     if (Array.isArray(operation.samples)) for (const sample of operation.samples) sample.fill(0);
