@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import {createFaceLivenessSession, type LivenessChallenge} from '../src/lib/faceLiveness';
 
-function session(challenges: LivenessChallenge[]) {
-  const live = createFaceLivenessSession({challenges});
+function session(challenges: LivenessChallenge[], attendance = false) {
+  const live = createFaceLivenessSession({challenges, attendance});
   let timestampMs = 0;
   function frames(count: number, pose = 'straight', interval = 120) {
     const point = (x: number, y: number) => ({x: 320 + x, y: 240 + y});
@@ -51,5 +51,22 @@ assert.equal(quick(2, 'turn-left').phase, 'action');
 assert.equal(quick(1, 'turn-left').phase, 'return');
 assert.equal(quick(3).status, 'complete');
 assert.equal(session(['blink','turn-left','move-closer'])(4).phase, 'prepare');
-assert.throws(() => session(['blink']));
+assert.throws(() => session(['blink'])); // Enrollment still needs its full plan.
+assert.throws(() => session([], true));
+assert.throws(() => session(['turn-left'], true));
+assert.throws(() => session(['blink','blink'], true));
+const single = session(['blink'], true);
+assert.equal(single(4).currentChallenge, 'blink');
+assert.equal(single(10).completedSteps, 0);
+assert.equal(single(4,'wink').phase, 'action');
+assert.equal(single(1,'blink').phase, 'action');
+assert.equal(single(1).completedSteps, 0);
+assert.equal(single(2,'blink').phase, 'return');
+assert.equal(single(2).completedSteps, 0);
+assert.equal(single(1).status, 'complete');
+const closed = session(['blink'], true);
+closed(4);
+assert.equal(closed(25,'blink').completedSteps, 0);
+assert.equal(closed(4).completedSteps, 0);
+console.log('PASS attendance requires a bilateral blink and reopening, enrollment still rejects one-step plans.');
 console.log('PASS quick liveness in both orders, both directions, required return holds, static, wink and wrong-turn rejection.');

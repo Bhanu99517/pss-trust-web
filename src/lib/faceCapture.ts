@@ -126,7 +126,10 @@ export async function runFaceCapture(
   challenges?: readonly LivenessChallenge[],
 ): Promise<{samples: FaceDescriptorResult[]; enrollmentPhoto: Blob | null; pad?: PadObservation}> {
   signal.throwIfAborted();
-  const session = createFaceLivenessSession({ challenges });
+  const session = createFaceLivenessSession({
+    challenges,
+    attendance: !includeEnrollmentPhoto && challenges !== undefined,
+  });
   const identity = new FaceContinuityGuard();
   let state = session.getProgress();
   let anchored = false;

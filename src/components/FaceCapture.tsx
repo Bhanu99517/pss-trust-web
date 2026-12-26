@@ -184,7 +184,8 @@ export default function FaceCapture({ mode, onCaptured, onComplete, challenges, 
             <span key={i} className={'h-1.5 flex-1 rounded-full ' + (i < progress.steps + progress.samples ? 'bg-emerald-500' : 'bg-slate-200')} />)}
         </div>
         <p className="text-xs font-semibold text-slate-600">
-          {progress.steps < progress.totalSteps ? `Step ${progress.steps + 1} of ${progress.totalSteps}` : 'Finishing scan…'}
+          {progress.totalSteps === 1 ? 'Attendance saves automatically after verification.'
+            : progress.steps < progress.totalSteps ? `Step ${progress.steps + 1} of ${progress.totalSteps}` : 'Finishing scan…'}
         </p>
       </div>}
       {phase !== 'saving' && phase !== 'done' && <button type="button" onClick={() => {

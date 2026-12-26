@@ -409,8 +409,10 @@ function readReceipt(result: unknown, operation: Operation): Receipt {
 const VISITOR_COOKIE = '__Host-pss-attendance';
 
 function validPlan(plan: unknown): plan is string[] {
-  // In-flight three-step tickets remain usable while the new plan rolls out.
-  return Array.isArray(plan) && (plan.length === 2 || (plan.length === 3 && plan.includes('move-closer'))) &&
+  if (!Array.isArray(plan)) return false;
+  if (plan.length === 1) return plan[0] === 'blink';
+  // Earlier tickets must still match the exact plan stored in the database.
+  return (plan.length === 2 || (plan.length === 3 && plan.includes('move-closer'))) &&
     plan.includes('blink') && (plan.includes('turn-left') || plan.includes('turn-right'));
 }
 
@@ -445,9 +447,12 @@ function faceOperation(body: JsonRecord): JsonRecord {
     return { ...common, ticket };
   }
   if (action === 'face-start') {
-    fields(body, [...base, 'location', 'consent']);
+    // An older page already open on a shared phone cannot process one-step plans.
+    const current = body.supportsBlinkOnly === true;
+    fields(body, [...base, 'location', 'consent', ...(current ? ['supportsBlinkOnly'] : [])]);
     if (body.consent !== true) throw databaseRejection('consent_required');
-    return { ...common, ticket, location: readLocation(body.location), consent: true, captureMode: 'quick-v1' };
+    return { ...common, ticket, location: readLocation(body.location), consent: true,
+      captureMode: current ? 'blink-v1' : 'quick-v1' };
   }
   if (action === 'face-complete') {
     fields(body, [...base, 'location', 'plan', 'samples']);

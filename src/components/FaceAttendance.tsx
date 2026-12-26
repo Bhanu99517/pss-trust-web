@@ -173,7 +173,9 @@ export default function FaceAttendance() {
     setLocating(true);
     void run('Checking your branch location…', async signal => {
       const location = await locate(signal);
-      const result = await request<Scan>({ ...base, action: 'face-start', ticket: preview.ticket, location, consent: true }, signal);
+      const result = await request<Scan>({
+        ...base, action: 'face-start', ticket: preview.ticket, location, consent: true, supportsBlinkOnly: true,
+      }, signal);
       signal.throwIfAborted();
       setScan({ ...result, submitAfter: performance.now() + 2025 }); setLocating(false);
     });

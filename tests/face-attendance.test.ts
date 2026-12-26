@@ -59,14 +59,18 @@ for (const plan of [['blink','turn-left','move-closer'], ['turn-right','blink'],
   databaseReply = { ok: true, ticket, plan };
   assert.deepEqual((await post(begin, cookie)).data, { success: true, ticket, plan });
 }
-const plan = ['blink', 'turn-left'];
+const blinkStart = { ...begin, supportsBlinkOnly: true };
+const plan = ['blink'];
 databaseReply = { ok: true, ticket, plan };
-assert.deepEqual((await post(begin, cookie)).data, { success: true, ticket, plan });
+assert.deepEqual((await post(blinkStart, cookie)).data, { success: true, ticket, plan });
+assert.equal(last.p_operation.captureMode, 'blink-v1');
+assert.equal((await post({ ...blinkStart, plan: [] }, cookie)).status, 400);
+assert.equal((await post({ ...blinkStart, supportsBlinkOnly: 'true' }, cookie)).status, 400);
 const finish = { ...search, action: 'face-complete', ticket, plan, location, samples: [] as number[][] };
 assert.equal((await post(finish, cookie)).status, 400);
 assert.equal((await post({ ...finish, match: true }, cookie)).status, 400);
 finish.samples = [0.1, 0.11, 0.12].map(x => Array(128).fill(x));
-for (const invalid of [['blink'], ['blink','blink'], ['turn-left','turn-right'], ['blink','move-closer'], ['blink','turn-left','turn-right']]) {
+for (const invalid of [[], ['turn-right'], ['move-closer'], ['blink','blink'], ['turn-left','turn-right'], ['blink','move-closer'], ['blink','turn-left','turn-right']]) {
   assert.equal((await post({ ...finish, plan: invalid }, cookie)).status, 400);
 }
 databaseReply = { ok: false, errorCode: 'no_match' };

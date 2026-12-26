@@ -219,6 +219,8 @@ export interface LivenessOptions {
    * random plan. A local plan alone does not secure a transaction.
    */
   readonly challenges?: readonly LivenessChallenge[];
+  /** Only attendance may use an explicit one-blink plan. */
+  readonly attendance?: boolean;
   readonly config?: Partial<LivenessConfig>;
 }
 
@@ -577,7 +579,10 @@ export function createRandomChallengePlan(): LivenessChallenge[] {
   return plan;
 }
 
-function validatePlan(plan: readonly LivenessChallenge[]): LivenessChallenge[] {
+function validatePlan(plan: readonly LivenessChallenge[], attendance = false): LivenessChallenge[] {
+  if (attendance && Array.isArray(plan) && plan.length === 1 && plan[0] === 'blink') {
+    return ['blink'];
+  }
   if (
     !Array.isArray(plan) || plan.length < 2 || plan.length > 5 ||
     Array.from(plan).some((item) => !ALL_CHALLENGES.includes(item)) ||
@@ -686,7 +691,7 @@ export class FaceLivenessSession {
   constructor(options: LivenessOptions = {}) {
     this.config = buildConfig(options.config);
     this.plan = Object.freeze(
-      validatePlan(options.challenges ?? createRandomChallengePlan()),
+      validatePlan(options.challenges ?? createRandomChallengePlan(), options.attendance),
     );
   }
 
@@ -961,7 +966,7 @@ export class FaceLivenessSession {
     };
     // A stable calibration can also prove the initial open-eye neutral hold.
     // Fall back to explicit preparation when either clock or any pose disagrees.
-    const prepared = this.plan.length === 2 && this.samples.length >= 3 &&
+    const prepared = this.plan.length <= 2 && this.samples.length >= 3 &&
       calibrationElapsed >= cfg.neutralHoldMs &&
       sampleMetrics.every(m => relativePose(m, baseline, cfg).neutral);
     this.baseline = baseline;
