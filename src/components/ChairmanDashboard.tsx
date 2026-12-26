@@ -1,3 +1,4 @@
+import { registrationRequest } from '../lib/registration';
 import StaffAttendanceTools from './StaffAttendanceTools';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -234,9 +235,29 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
 
   const handleDeleteBranch = async (id: string, name: string) => { pausedAction(); };
 
-  const fetchSignupCode = async () => { setRecoveryReload(v=>v+1); };
+  const [codeError, setCodeError] = useState('');
+  const loadCode = async (action: 'current' | 'generate') => {
+    if (isGeneratingCode) return;
+    setIsGeneratingCode(true);
+    setCodeError('');
+    setSignupCode({code: null, expiresAt: null});
+    try {
+      const {code, expiresAt} = await registrationRequest({action});
+      setSignupCode({code, expiresAt});
+    } catch (error) {
+      setCodeError(error instanceof Error ? error.message : 'Unable to retrieve the signup code.');
+    } finally {
+      setIsGeneratingCode(false);
+    }
+  };
 
-  const handleGenerateCode = async () => { pausedAction(); };
+  useEffect(() => {
+    if (!signupCode.expiresAt) return;
+    const timer = window.setTimeout(() => setSignupCode({code:null, expiresAt:null}),
+      Math.max(0, Date.parse(signupCode.expiresAt) - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [signupCode.expiresAt]);
+
 
   const fetchNotices = async () => { setRecoveryReload(v=>v+1); };
 
@@ -760,7 +781,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
             Branches ({branchesList.length})
           </button>
           <button 
-            onClick={() => { pausedAction(); }}
+            onClick={() => { setActiveTab('signup-code'); void loadCode('current'); }}
             className={`px-8 py-4 text-sm font-bold transition-all whitespace-nowrap ${activeTab === 'signup-code' ? 'text-slate-900 border-b-2 border-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
           >
             Signup Code
@@ -768,7 +789,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
         </div>
 
         {/* Table Controls */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+        <div hidden={activeTab === 'signup-code'} className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
           <div className="p-4 flex flex-col md:flex-row gap-4 items-stretch md:items-center">
             <div className="relative flex-1 w-full">
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
@@ -1444,7 +1465,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
               </table>
             </div>
           ) : activeTab === 'signup-code' ? (
-            <div className="p-12 flex flex-col items-center justify-center text-center space-y-8">
+            <div className="p-4 sm:p-12 flex flex-col items-center justify-center text-center space-y-8">
               <div className="w-20 h-20 bg-emerald-50 rounded-full flex items-center justify-center text-emerald-600">
                 <Lock className="w-10 h-10" />
               </div>
@@ -1452,15 +1473,17 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
               <div className="max-w-md space-y-4">
                 <h2 className="text-2xl font-bold text-slate-900">Student Registration Code</h2>
                 <p className="text-slate-500">
-                  Generate a 6-digit code that students must use to register. 
+                  Share this 6-digit code with registering students. Generating another code replaces it immediately.
                   Each code is valid for <span className="font-bold text-slate-900">1 hour</span> from the time of generation.
                 </p>
               </div>
 
-              {signupCode.code ? (
+              {isGeneratingCode ? <p role="status">Checking signup code…</p> : codeError ? (
+                <p role="alert" className="text-red-700">{codeError}</p>
+              ) : signupCode.code ? (
                 <div className="bg-slate-50 p-8 rounded-3xl border border-slate-100 w-full max-w-sm space-y-4">
                   <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Active Code</p>
-                  <div className="text-5xl font-black text-slate-900 tracking-[0.2em] font-mono">
+                  <div className="text-3xl sm:text-5xl font-black text-slate-900 tracking-[0.2em] font-mono">
                     {signupCode.code}
                   </div>
                   <div className="flex items-center justify-center gap-2 text-orange-600 bg-orange-50 py-2 px-4 rounded-full text-xs font-bold">
@@ -1475,7 +1498,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
               )}
 
               <button 
-                onClick={handleGenerateCode}
+                onClick={() => void loadCode(codeError ? 'current' : 'generate')}
                 disabled={isGeneratingCode}
                 className="px-10 py-4 bg-slate-900 text-white font-bold rounded-2xl hover:bg-slate-800 transition-all shadow-xl shadow-slate-200 flex items-center gap-3 disabled:opacity-60"
               >
@@ -1484,7 +1507,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                 ) : (
                   <>
                     <Settings className="w-5 h-5" />
-                    <span>{signupCode.code ? 'Generate New Code' : 'Generate Signup Code'}</span>
+                    <span>{codeError ? 'Retry' : signupCode.code ? 'Generate New Code' : 'Generate Signup Code'}</span>
                   </>
                 )}
               </button>

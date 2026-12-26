@@ -20,7 +20,7 @@ const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = 3000;
 
-const MODERN_APIS = new Set(['/api/auth', '/api/otp', '/api/attendance', '/api/dashboard', '/api/face']);
+const MODERN_APIS = new Set(['/api/auth', '/api/otp', '/api/attendance', '/api/dashboard', '/api/registration', '/api/face']);
 const LEGACY_APIS = new Set([
   '/api/send-login-otp', '/api/verify-login-otp',
   '/api/send-signup-otp', '/api/verify-signup-otp',

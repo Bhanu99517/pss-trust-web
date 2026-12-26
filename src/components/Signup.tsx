@@ -1,18 +1,8 @@
-/**
- * PSS Trust — approved-student sign-in and staff-assisted onboarding.
- *
- * The legacy self-registration / shared chairman signup code is deliberately
- * removed. This page DOES NOT create student records, grant roles, verify
- * identity from a client-supplied student ID, or collect identity documents.
- *
- * Required: new api/auth.ts, both security migrations, an independently
- * provisioned student/email binding, secure enrollment and the updated App.tsx.
- * Keep /signup in maintenance until those dependencies are tested on staging.
- */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import StudentRegistration from './StudentRegistration';
 
 const PSS_LOGO = 'https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/a84f56a0-4104-45b1-8c19-e9d129a3f77f.jpg';
 const REQUEST_TIMEOUT_MS = 45_000;
@@ -122,7 +112,14 @@ const PRIMARY = 'w-full rounded-xl bg-emerald-700 px-5 py-4 font-bold text-white
 const SECONDARY = 'w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50';
 const INPUT = 'w-full rounded-xl border border-slate-200 px-4 py-3 text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-50';
 
-export default function Signup({ onBack, onSuccess }: SignupProps) {
+export default function Signup(props: SignupProps) {
+  const [params] = useSearchParams();
+  return params.get('mode') === 'signin'
+    ? <StudentSignIn {...props} />
+    : <StudentRegistration onBack={props.onBack} />;
+}
+
+function StudentSignIn({ onBack, onSuccess }: SignupProps) {
   const [phase, setPhase] = useState<Phase>('checking');
   const [busy, setBusy] = useState<Operation | null>(null);
   const [email, setEmail] = useState('');
@@ -545,10 +542,10 @@ export default function Signup({ onBack, onSuccess }: SignupProps) {
           )}
 
           <div className="border-t border-slate-100 pt-5">
-            <h3 className="font-semibold text-slate-800">New student or no approved email?</h3>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">Contact PSS Trust staff to verify your student record and request assistance. Face enrollment or a shared registration code cannot create an account.</p>
-            <Link to="/contact-us" className="mt-3 inline-block text-sm font-bold text-emerald-700 hover:underline">
-              Contact PSS Trust
+            <h3 className="font-semibold text-slate-800">New to PSS Trust?</h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">Use a registration code from the Chairman to register. If your email needs approval, contact your branch staff.</p>
+            <Link to="/signup" className="mt-3 inline-block text-sm font-bold text-emerald-700 hover:underline">
+              Student Registration
             </Link>
           </div>
           <p className="text-xs leading-relaxed text-slate-500 text-center">

@@ -457,7 +457,7 @@ export default function StudentAttendance({ onBack }: StudentAttendanceProps) {
             <p className="text-sm text-slate-600">Use a verified student or staff account to view attendance.</p>
             <div className="flex flex-wrap gap-3">
               <button type="button" className={PRIMARY} onClick={() => void initialize()}><RefreshCw className="h-4 w-4" aria-hidden="true" /> Recheck access</button>
-              <Link to="/signup" className={SECONDARY}>Student sign-in</Link>
+              <Link to="/signup?mode=signin" className={SECONDARY}>Student sign-in</Link>
               <Link to="/admin-login" className={SECONDARY}>Staff sign-in</Link>
             </div>
           </div>

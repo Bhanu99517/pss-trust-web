@@ -1131,7 +1131,7 @@ function SessionGate({
     </>;
     return (
       <PortalMessage title="Sign-in required" message="Please sign in with an independently approved PSS Trust account.">
-        <Link className={PORTAL_BUTTON} to={loginPath}>{loginPath === '/signup' ? 'Student sign-in' : 'Admin Login'}</Link>
+        <Link className={PORTAL_BUTTON} to={loginPath === '/signup' ? '/signup?mode=signin' : loginPath}>{loginPath === '/signup' ? 'Student sign-in' : 'Admin Login'}</Link>
         {loginPath === '/signup' && roles.some(isStaffRole) && (
           <Link className={PORTAL_BUTTON} to="/admin-login">Staff sign-in</Link>
         )}
@@ -1142,7 +1142,7 @@ function SessionGate({
   const { session } = state;
   if (session.expiresAt <= Date.now()) return <PageLoading label="Session expired; checking again" />;
   if (!roles.includes(session.user.role)) {
-    const home = isStaffRole(session.user.role) ? STAFF_HOME[session.user.role] : '/signup';
+    const home = isStaffRole(session.user.role) ? STAFF_HOME[session.user.role] : '/signup?mode=signin';
     return (
       <PortalMessage title="Access denied" message="Your verified account does not have the required role for this page.">
         <Link to={home} className={PORTAL_BUTTON}>Go to your portal</Link>
