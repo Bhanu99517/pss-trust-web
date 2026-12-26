@@ -9,14 +9,13 @@
 import {
   assessFaceFrame,
   measureCaptureQuality,
-  ATTENDANCE_LIVENESS_CONFIG,
-  DEFAULT_LIVENESS_CONFIG,
   type CaptureQuality,
   type DetectedFace,
   type FaceAssessment,
   type LivenessFrame,
   type FaceMetrics,
 } from './faceLiveness.ts';
+import { meshFaces } from './eyeMesh.ts';
 
 export const FACE_MODEL_URL = '/models';
 export const FACE_DESCRIPTOR_LENGTH = 128;
@@ -31,9 +30,6 @@ export const DEFAULT_FACE_MATCH_THRESHOLD = 0.60;
 export const DEFAULT_DETECTION_CONFIDENCE = 0.40;
 export const DEFAULT_PROBE_CONSISTENCY_THRESHOLD = 0.45;
 export const DEFAULT_MAX_FRAME_DIMENSION = 720;
-// TinyFaceDetector input for the attendance blink frames only. Face templates
-// are still sampled with SSD MobileNet, as at registration.
-const FAST_DETECTOR_INPUT_SIZE = 320;
 
 type FaceApi = typeof import('face-api.js');
 type LibraryDetection = Awaited<ReturnType<FaceApi['detectAllFaces']>>[number];
@@ -181,9 +177,6 @@ async function warmUp(faceapi: FaceApi): Promise<void> {
   };
   try {
     const frame = blank(640, 480);
-    if (faceapi.nets.tinyFaceDetector.isLoaded) {
-      await faceapi.detectAllFaces(frame, new faceapi.TinyFaceDetectorOptions({ inputSize: FAST_DETECTOR_INPUT_SIZE }));
-    }
     await faceapi.detectAllFaces(frame, new faceapi.SsdMobilenetv1Options());
     await faceapi.nets.faceLandmark68Net.detectLandmarks(blank(112, 112));
     await faceapi.nets.faceRecognitionNet.computeFaceDescriptor(blank(150, 150));
@@ -241,14 +234,6 @@ async function initializeModels(): Promise<FaceApi> {
     );
   }
 
-  // Optional speed-up. If it cannot load, the blink frames use SSD as before.
-  try {
-    if (!faceapi.nets.tinyFaceDetector.isLoaded) {
-      await faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODEL_URL);
-    }
-  } catch {
-    // Keep the three required models usable.
-  }
   await warmUp(faceapi);
 
   publishStatus('ready', 'Face detection and recognition models are ready.');
@@ -463,8 +448,6 @@ export interface FaceScanOptions {
    */
   readonly minConfidence?: number;
   readonly measureQuality?: boolean;
-  /** Use the light detector (attendance blink frames). */
-  readonly fast?: boolean;
 }
 
 export interface FaceScanResult extends LivenessFrame {
@@ -623,20 +606,10 @@ async function scanAligned(
   options: FaceScanOptions = {},
 ): Promise<AlignedObservation> {
   assertFrame(frame);
-  const fast = options.fast === true && faceapi.nets.tinyFaceDetector.isLoaded;
-  const detectorOptions = fast
-    ? new faceapi.TinyFaceDetectorOptions({
-      inputSize: FAST_DETECTOR_INPUT_SIZE,
-      scoreThreshold: confidenceOption(options.minConfidence),
-    })
-    : new faceapi.SsdMobilenetv1Options({
-      minConfidence: confidenceOption(options.minConfidence),
-      maxResults: 3,
-    });
-  // Tiny detector scores run lower than SSD scores.
-  const config = options.fast
-    ? { ...DEFAULT_LIVENESS_CONFIG, ...ATTENDANCE_LIVENESS_CONFIG }
-    : DEFAULT_LIVENESS_CONFIG;
+  const detectorOptions = new faceapi.SsdMobilenetv1Options({
+    minConfidence: confidenceOption(options.minConfidence),
+    maxResults: 3,
+  });
 
   let landmarks: LibraryLandmarks | null = null;
   let crops: HTMLCanvasElement[] = [];
@@ -657,7 +630,7 @@ async function scanAligned(
           box.x >= 0 && box.y >= 0 &&
           box.x + box.width <= frame.width &&
           box.y + box.height <= frame.height &&
-          detection.score >= config.minDetectionConfidence) {
+          detection.score >= 0.75) {
         crops = await faceapi.extractFaces(frame.canvas, [detection]);
         if (crops.length !== 1 || crops[0].width < 4 || crops[0].height < 4) {
           throw new FaceModelError('capture-quality', 'Move toward the center of the camera.');
@@ -685,7 +658,7 @@ async function scanAligned(
       captureQuality: quality,
     };
     return {
-      scan: { ...livenessFrame, assessment: assessFaceFrame(livenessFrame, config) },
+      scan: { ...livenessFrame, assessment: assessFaceFrame(livenessFrame) },
       landmarks,
     };
   } catch (cause) {
@@ -717,6 +690,23 @@ export function scanFaceFrame(
   options: FaceScanOptions = {},
 ): Promise<FaceScanResult> {
   return withInferenceLock(frame, (faceapi) => scanUnlocked(faceapi, frame, options));
+}
+
+/** Attendance blink frames: eyelids from MediaPipe, no face-api inference. */
+export function scanBlinkFrame(frame: CapturedFaceFrame): Promise<FaceScanResult> {
+  return withInferenceLock(frame, async () => {
+    const faces = await meshFaces(frame.canvas);
+    assertFrame(frame);
+    const livenessFrame: LivenessFrame = {
+      faces,
+      width: frame.width,
+      height: frame.height,
+      timestampMs: frame.timestampMs,
+      mediaTimeMs: frame.mediaTimeMs,
+      captureQuality: faces.length === 1 ? captureQuality(frame, faces[0]) : undefined,
+    };
+    return { ...livenessFrame, assessment: assessFaceFrame(livenessFrame) };
+  });
 }
 
 export type FaceDescriptor = Float32Array;
@@ -888,10 +878,9 @@ export function extractSingleFaceDescriptor(
 export function scanFaceFrameWithDescriptor(
   frame: CapturedFaceFrame,
   shouldCapture: (scan: FaceScanResult) => boolean,
-  options: FaceScanOptions = {},
 ): Promise<{ scan: FaceScanResult; observation: FaceDescriptorResult | null }> {
   return withInferenceLock(frame, async (faceapi) => {
-    const aligned = await scanAligned(faceapi, frame, { ...options, measureQuality: true });
+    const aligned = await scanAligned(faceapi, frame, { measureQuality: true });
     const observation = shouldCapture(aligned.scan)
       ? await descriptorFromAligned(faceapi, frame, aligned)
       : null;

@@ -1,11 +1,13 @@
 /** Shared guided capture for the existing registration and attendance pages.
  * No network or database operations. The caller owns returned buffers. */
 import { createFaceLivenessSession, ATTENDANCE_LIVENESS_CONFIG, type LivenessProgress, type LivenessChallenge } from './faceLiveness.ts';
+import { resetEyeMesh } from './eyeMesh.ts';
 import { PAD_OBSERVE, makePadInput, observePresentation, type PadObservation } from './facePad.ts';
 import {
   captureVideoFrame, clearCapturedFrame, scanFaceFrameWithDescriptor,
   faceDescriptorDistance, isValidFaceDescriptor, selectConsistentProbeDescriptor,
-  DEFAULT_PROBE_CONSISTENCY_THRESHOLD, type FaceDescriptorResult, type FaceScanResult,
+  scanBlinkFrame, extractSingleFaceDescriptor, type CapturedFaceFrame,
+  DEFAULT_PROBE_CONSISTENCY_THRESHOLD, FaceModelError, type FaceDescriptorResult, type FaceScanResult,
 } from './faceModels.ts';
 
 export interface FaceCaptureProgress {
@@ -147,8 +149,12 @@ export async function runFaceCapture(
   const padFrames: Float32Array[] = [];
   let padCropFailed = false;
   const started = performance.now();
-  const canvas = document.createElement('canvas');
+  let canvas = document.createElement('canvas');
+  // Attendance: keep the calibrated open-eye frame and describe it after the
+  // blink, so face recognition never stalls the camera while the student blinks.
+  let openFrame: CapturedFaceFrame | null = null;
   try {
+    if (attendance) await resetEyeMesh();
     while (performance.now() - started < 78_000) {
       signal.throwIfAborted();
       const mediaTimeMs = await waitForFreshFrame(video, previousMedia, signal);
@@ -156,7 +162,41 @@ export async function runFaceCapture(
       signal.throwIfAborted();
       const frame = captureVideoFrame(video, { canvas, mediaTimeMs, maxDimension: 640 });
       let observation: FaceDescriptorResult | null = null;
+      let keepFrame = false;
       try {
+        if (attendance && state.status !== 'complete') {
+          const scan = await scanBlinkFrame(frame);
+          signal.throwIfAborted();
+          if (scan.assessment.code === 'ready' && !scan.captureQuality) {
+            throw new Error('Camera quality could not be measured. Please retry.');
+          }
+          state = session.update(scan);
+          if (state.status === 'failed') throw new Error(state.prompt);
+          if (!openFrame && state.status === 'challenge') {
+            openFrame = frame;
+            keepFrame = true;
+            canvas = document.createElement('canvas');
+          }
+          onProgress(progress(state, scan, 0));
+          if (state.status !== 'complete') continue;
+          // Blink done. Anchor identity on the open-eye frames either side of it.
+          for (const still of [openFrame, frame]) {
+            if (!still) continue;
+            try {
+              const anchor = await extractSingleFaceDescriptor(still);
+              try { identity.accept(anchor.descriptor); anchored = true; }
+              finally { anchor.descriptor.fill(0); }
+            } catch (cause) {
+              // An unusable still is skipped; a different face is not.
+              if (!(cause instanceof FaceModelError)) throw cause;
+            }
+            signal.throwIfAborted();
+          }
+          if (!anchored) throw new Error('Could not read your face clearly. Please retry in better light.');
+          completedAnchors = state.completedSteps;
+          sampleStart = performance.now();
+          continue;
+        }
         const sampling = state.status === 'complete';
         let boundary = false;
         const result = await scanFaceFrameWithDescriptor(frame, scan => {
@@ -174,19 +214,21 @@ export async function runFaceCapture(
           }
           // Post-challenge frames cannot carry a prior success through a
           // new face, an occlusion, or a long pause.
-          if (scan.assessment.code !== 'ready' || scan.faces.length !== 1) {
+          if (scan.faces.length > 1) {
             throw new Error('Face tracking was interrupted after the challenge. Please retry.');
           }
           if (sampleStart === null || performance.now() - sampleStart > 6000) {
             throw new Error('Face sampling timed out. Try again in good lighting.');
           }
+          // One weak frame is skipped, not fatal; the 6 s window still applies.
+          if (scan.assessment.code !== 'ready' || scan.faces.length !== 1) return false;
           const previous = samples.at(-1);
           if (previous && frame.timestampMs - previous.timestampMs > 1800) {
             throw new Error('Camera processing was too slow for continuous samples. Please retry.');
           }
           return !previous || (frame.timestampMs - previous.timestampMs >= sampleGapMs &&
             frame.mediaTimeMs - previous.mediaTimeMs >= sampleGapMs);
-        }, { fast: attendance && state.status !== 'complete' });
+        });
         observation = result.observation;
         signal.throwIfAborted();
         if (state.status === 'failed') throw new Error(state.prompt);
@@ -195,7 +237,7 @@ export async function runFaceCapture(
           // Capture the initial continuity anchor and the first accepted
           // post-challenge sample, never a frame picked by a neural score.
           if (PAD_OBSERVE && !padCropFailed &&
-              ((boundary && !anchored) || (sampling && samples.length === 0))) {
+              ((boundary && !anchored) || (sampling && (samples.length === 0 || (attendance && samples.length === 1))))) {
             try {
               padFrames.push(makePadInput(frame.canvas, result.scan.faces[0].detection.box));
             } catch {
@@ -244,12 +286,13 @@ export async function runFaceCapture(
         }
       } finally {
         observation?.descriptor.fill(0);
-        clearCapturedFrame(frame);
+        if (!keepFrame) clearCapturedFrame(frame);
       }
     }
     throw new Error('Face capture timed out. Start a fresh attempt.');
   } finally {
     identity.clear();
+    clearCapturedFrame(openFrame);
     padFrames.forEach(p => p.fill(0));
     if (!transferred) wipeObservations(samples);
     canvas.width = canvas.height = 0;

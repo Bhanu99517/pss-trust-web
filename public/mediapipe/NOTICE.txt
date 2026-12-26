@@ -1,0 +1,2 @@
+MediaPipe Face Mesh 0.4.1633559619, copied unchanged from the npm package @mediapipe/face_mesh.
+Copyright Google LLC. Licensed under the Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

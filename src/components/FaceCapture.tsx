@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { loadFaceModels, type FaceDescriptorResult } from '../lib/faceModels';
+import { loadEyeMesh } from '../lib/eyeMesh';
 import { runFaceCapture, wipeObservations, type FaceCaptureProgress } from '../lib/faceCapture';
 import type { LivenessChallenge } from '../lib/faceLiveness';
 import { PAD_OBSERVE, type PadObservation } from '../lib/facePad';
@@ -107,7 +108,7 @@ export default function FaceCapture({ mode, onCaptured, onComplete, challenges, 
       // The geofence has already passed for attendance. Bring up the preview
       // while any remaining weights load. Enrollment keeps its original order.
       const video = mode === 'verify' && challenges
-        ? (await Promise.all([openCamera(), loadFaceModels()]))[0]
+        ? (await Promise.all([openCamera(), loadFaceModels(), loadEyeMesh()]))[0]
         : await loadFaceModels().then(() => current() ? openCamera() : undefined);
       signal.throwIfAborted();
       if (!video || !current()) return;

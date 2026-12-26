@@ -372,7 +372,7 @@ export default defineConfig({
           'icon-512.png',
           'images/PSS-Banner.png',
         ],
-        globIgnores: ['**/models/**'],
+        globIgnores: ['**/models/**', '**/mediapipe/**'],
         cleanupOutdatedCaches: true,
 
         // Known routes use their own precached .html files or the network.

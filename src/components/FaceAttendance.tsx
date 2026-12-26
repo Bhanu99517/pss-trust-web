@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Loader2, MapPin, ScanFace, IdCard, X } from 'lucide-react';
 import FaceCapture, { type CapturedFace } from './FaceCapture';
 import { loadFaceModels } from '../lib/faceModels';
+import { loadEyeMesh } from '../lib/eyeMesh';
 import type { LivenessChallenge } from '../lib/faceLiveness';
 
 type Preview = {
@@ -87,7 +88,7 @@ function waitUntilReady(deadline: number, signal: AbortSignal) {
 
 function warmModels() {
   // Shared in-flight download. The camera and GPS still require an explicit tap.
-  void loadFaceModels().catch(() => { /* The camera step retries and reports errors. */ });
+  void loadFaceModels().then(loadEyeMesh).catch(() => { /* The camera step retries and reports errors. */ });
 }
 
 export default function FaceAttendance() {

@@ -168,6 +168,9 @@ export interface LivenessConfig {
   readonly blinkClosedRatio: number;
   readonly blinkReopenRatio: number;
   readonly blinkHoldMs: number;
+  /** When set, one frame with both eyes this far closed, followed by reopening
+   * within MAX_QUICK_BLINK_MS, is a blink. Needs accurate eyelid points. */
+  readonly quickBlinkRatio?: number;
   readonly maxEyeClosureMs: number;
   readonly neutralYawTolerance: number;
   readonly turnYawDelta: number;
@@ -212,12 +215,11 @@ export const DEFAULT_LIVENESS_CONFIG: LivenessConfig = Object.freeze({
   maxFrameGapMs: 1800,
 });
 
-/** Daily attendance only: shorter still-face holds and a score floor suited to
- * the light detector. The open → closed → open blink rules are unchanged. */
+/** Daily attendance only, for MediaPipe eyelid points. */
 export const ATTENDANCE_LIVENESS_CONFIG: Partial<LivenessConfig> = Object.freeze({
-  minDetectionConfidence: 0.5,
   calibrationHoldMs: 250,
   neutralHoldMs: 120,
+  quickBlinkRatio: 0.6,
 });
 
 export interface LivenessOptions {
@@ -276,6 +278,7 @@ const RETURN_PROMPTS: Record<LivenessChallenge, string> = {
 // Conservative pilot settings. These are capture heuristics, not biometric
 // operating points. Tune only with representative, consented device testing.
 const MAX_EVIDENCE_GAP_MS = 1000;
+const MAX_QUICK_BLINK_MS = 800;
 const MAX_CENTER_JUMP = 0.24;
 const MAX_ADJACENT_SCALE_RATIO = 1.65;
 const MAX_DARK_FRACTION = 0.65;
@@ -708,6 +711,7 @@ export class FaceLivenessSession {
   private holdCount = 0;
   private actionAt: number | null = null;
   private blinkDip = false;
+  private quickDipAt: number | null = null;
   private latestAssessment: FaceAssessment = assessment('no-face', 0);
   private prompt = 'Look straight at the camera with your eyes open.';
 
@@ -846,6 +850,7 @@ export class FaceLivenessSession {
       this.samples = [];
       this.clearHold();
       this.actionAt = null;
+      this.quickDipAt = null;
       if (this.status === 'challenge') this.phase = 'prepare';
       // Especially after a completed step, do not accept a new capture after
       // long loss of continuity. A new session is required.
@@ -861,6 +866,7 @@ export class FaceLivenessSession {
       this.prompt = result.message;
       this.clearHold();
       this.actionAt = null;
+      this.quickDipAt = null;
       if (this.status === 'calibrating') {
         this.samples = [];
       } else {
@@ -1047,6 +1053,22 @@ export class FaceLivenessSession {
           metrics.imageLeftEyeEAR <= base.leftEAR * 0.55 &&
           metrics.imageRightEyeEAR <= base.rightEAR * 0.55) {
         this.blinkDip = true;
+      }
+    }
+
+    if (this.phase === 'action' && singleBlink && cfg.quickBlinkRatio !== undefined) {
+      const steady = facing && Math.max(wallGap, mediaGap) <= 400;
+      const closed = metrics.imageLeftEyeEAR <= base.leftEAR * cfg.quickBlinkRatio &&
+        metrics.imageRightEyeEAR <= base.rightEAR * cfg.quickBlinkRatio;
+      if (!steady || (this.quickDipAt !== null && now - this.quickDipAt > MAX_QUICK_BLINK_MS)) {
+        this.quickDipAt = null;
+      } else if (closed) {
+        this.quickDipAt ??= now;
+      } else if (this.quickDipAt !== null && eyesOpen) {
+        this.phase = 'return';
+        this.quickDipAt = null;
+        this.actionAt = null;
+        this.clearHold();
       }
     }
 
