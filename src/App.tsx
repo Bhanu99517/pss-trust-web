@@ -22,7 +22,6 @@ import {
   ChevronDown, 
   Menu, 
   X,
-  ArrowRight,
   Facebook,
   Linkedin,
   Youtube
@@ -30,6 +29,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 
 import Home from './pages/Home';
+import SideNavigation, { PSS_LOGO } from './components/SideNavigation';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>
@@ -130,7 +130,6 @@ const TermsOfService = lazyWithRetry(() => import('./components/policies/TermsOf
 const DataRetention = lazyWithRetry(() => import('./components/policies/DataRetention'));
 const CookiePolicy = lazyWithRetry(() => import('./components/policies/CookiePolicy'));
 
-const PSS_LOGO = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/a84f56a0-4104-45b1-8c19-e9d129a3f77f.jpg";
 const CHAIRMAN_PHOTO = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/09572fd3-89d2-44ec-a9ad-be7ef63729bf.jpg";
 
 // Keep metadata synchronized with index.html, vite.config.ts, sitemap.xml and vercel.json.
@@ -468,6 +467,7 @@ function NotFound() {
 
 function Layout() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const closeMenu = () => setIsMenuOpen(false);
   const location = useLocation();
   const route = normalizeRoute(location.pathname);
   const activeSection = route.slice(1);
@@ -648,82 +648,22 @@ function Layout() {
               transition={{ type: 'spring', damping: 25, stiffness: 200 }}
               className="lg:hidden fixed top-0 left-0 bottom-0 w-[280px] bg-slate-900 z-[110] shadow-2xl flex flex-col"
             >
-              <div className="p-6 border-b border-slate-800 flex justify-between items-center">
-                <div className="flex items-center gap-2">
-                  <img src={PSS_LOGO} alt="PSS Trust logo" className="w-8 h-8 rounded-full" referrerPolicy="no-referrer" />
-                  <span className="font-bold text-white">PSS Trust</span>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Close navigation menu"
-                  onClick={() => setIsMenuOpen(false)}
-                  className="p-2 text-slate-400 hover:text-white transition-colors"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-6">
-                <div className="flex flex-col gap-2">
-                  {navItems.map((item) => (
-                    <div key={item.id || 'home-link-mobile'}>
-                      {item.hasDropdown ? (
-                        <div className="text-left text-base font-medium py-3 px-4 rounded-xl text-slate-300 flex items-center justify-between">
-                          {item.label}
-                          <ChevronDown className="w-4 h-4" />
-                        </div>
-                      ) : (
-                        <Link
-                          to={item.path!}
-                          aria-current={activeSection === item.id ? 'page' : undefined}
-                          onClick={() => setIsMenuOpen(false)}
-                          className={`text-left text-base font-medium py-3 px-4 rounded-xl transition-all flex items-center justify-between group w-full ${
-                            activeSection === item.id 
-                              ? 'bg-emerald-600/10 text-emerald-400' 
-                              : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                          }`}
-                        >
-                          {item.label}
-                          <ArrowRight className={`w-4 h-4 transition-transform group-hover:translate-x-1 ${activeSection === item.id ? 'opacity-100' : 'opacity-0'}`} />
-                        </Link>
-                      )}
-                      
-                      {item.hasDropdown && (
-                        <div className="ml-4 mt-2 flex flex-col gap-1 border-l border-slate-800 pl-4">
-                          {item.subItems?.map((sub, idx) => (
-                            <Link 
-                              key={idx} 
-                              to={sub.path}
-                          aria-current={route === sub.path ? 'page' : undefined}
-                              onClick={() => setIsMenuOpen(false)}
-                              className="text-left py-2 text-sm flex items-center gap-3 text-slate-400 hover:text-white"
-                            >
-                              {sub.label}
-                            </Link>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="p-6 border-t border-slate-800 space-y-4">
-                <Link 
-                  to="/admin-login"
-                  onClick={() => setIsMenuOpen(false)}
-                  className="block w-full py-3 text-center text-sm font-bold bg-white text-slate-900 rounded-xl hover:bg-slate-100 transition-colors"
-                >
-                  Admin Login
-                </Link>
-                <Link 
-                  to="/signup"
-                  onClick={() => setIsMenuOpen(false)}
-                  className="block w-full py-3 text-center text-sm font-bold bg-emerald-600 text-white rounded-xl hover:bg-emerald-500 transition-colors"
-                >
-                  Sign Up
-                </Link>
-              </div>
+              <SideNavigation
+                closeLabel="Close navigation menu"
+                onClose={closeMenu}
+                items={navItems.map(item => item.subItems ? {
+                  label: item.label,
+                  subItems: item.subItems.map(sub => ({
+                    label: sub.label, to: sub.path, active: route === sub.path, onClick: closeMenu,
+                  })),
+                } : {
+                  label: item.label, to: item.path, active: activeSection === item.id, onClick: closeMenu,
+                })}
+                actions={[
+                  { label: 'Admin Login', to: '/admin-login', onClick: closeMenu },
+                  { label: 'Sign Up', to: '/signup', onClick: closeMenu },
+                ]}
+              />
             </motion.div>
           </>
         )}
