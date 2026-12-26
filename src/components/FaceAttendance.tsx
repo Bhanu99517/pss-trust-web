@@ -181,7 +181,7 @@ export default function FaceAttendance() {
     });
   }
   function refreshLocation(signal: AbortSignal) {
-    // Obtain a second GPS fix while the camera collects the three final samples.
+    // Obtain a second GPS fix while the student blinks, so saving does not wait.
     // Never reuse the initial fix, another attempt's fix, or a stale reading.
     const result = locate(signal).catch(cause =>
       cause instanceof Error ? cause : new Error('Could not refresh your location.'));
@@ -195,7 +195,7 @@ export default function FaceAttendance() {
     const recent = fix?.signal === signal ? await fix.result : null;
     signal.throwIfAborted();
     if (recent instanceof Error) throw recent;
-    const location = recent && Math.abs(Date.now() - recent.timestamp) <= 2500
+    const location = recent && Math.abs(Date.now() - recent.timestamp) <= 15_000
       ? recent : await locate(signal);
     signal.throwIfAborted();
     const values = samples.map(sample => Array.from(sample.descriptor));
@@ -237,7 +237,7 @@ export default function FaceAttendance() {
               <p className="mb-1 text-sm font-semibold text-emerald-700">Branch location verified</p>
               <h2 className="text-2xl font-bold">Face verification</h2>
             </div>
-            <FaceCapture key={scan.ticket} mode="verify" challenges={scan.plan} onSampling={refreshLocation} onCaptured={finish}
+            <FaceCapture key={scan.ticket} mode="verify" challenges={scan.plan} onScanStart={refreshLocation} onCaptured={finish}
               onStopped={message => { clear(); setError(message); }} />
           </>
         )}

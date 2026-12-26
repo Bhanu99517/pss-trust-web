@@ -212,6 +212,14 @@ export const DEFAULT_LIVENESS_CONFIG: LivenessConfig = Object.freeze({
   maxFrameGapMs: 1800,
 });
 
+/** Daily attendance only: shorter still-face holds and a score floor suited to
+ * the light detector. The open → closed → open blink rules are unchanged. */
+export const ATTENDANCE_LIVENESS_CONFIG: Partial<LivenessConfig> = Object.freeze({
+  minDetectionConfidence: 0.5,
+  calibrationHoldMs: 250,
+  neutralHoldMs: 120,
+});
+
 export interface LivenessOptions {
   /**
    * Use a fresh, authenticated, server-issued plan when integrated with a

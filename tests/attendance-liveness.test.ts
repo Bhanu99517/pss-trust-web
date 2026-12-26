@@ -1,9 +1,9 @@
 // No camera, student data or network access. Simulate fresh and interrupted camera observations.
 import assert from 'node:assert/strict';
-import {createFaceLivenessSession, type LivenessChallenge} from '../src/lib/faceLiveness';
+import {createFaceLivenessSession, ATTENDANCE_LIVENESS_CONFIG, type LivenessChallenge} from '../src/lib/faceLiveness';
 
-function session(challenges: LivenessChallenge[], attendance = false) {
-  const live = createFaceLivenessSession({challenges, attendance});
+function session(challenges: LivenessChallenge[], attendance = false, config = {}) {
+  const live = createFaceLivenessSession({challenges, attendance, config});
   let timestampMs = 0;
   function frames(count: number, pose = 'straight', interval = 120) {
     const point = (x: number, y: number) => ({x: 320 + x, y: 240 + y});
@@ -114,3 +114,18 @@ enroll(6);
 enroll(1, 'blink');
 assert.equal(enroll(5).completedSteps, 0);
 console.log('PASS blink timing at 8 frame rates, delayed coaching, interruptions, noise and enrollment isolation.');
+
+// Same blink rules with the shorter attendance timings and faster frame rates.
+for (const interval of [33, 40, 50, 66, 80, 100, 160, 300]) {
+  for (const [pose, duration] of [['blink', 115], ['partial', 325], ['blink', 550]] as const) {
+    const feed = session(['blink'], true, ATTENDANCE_LIVENESS_CONFIG);
+    assert.equal(feed(Math.ceil(1000 / interval), 'straight', interval).phase, 'action');
+    assert.equal(feed(Math.ceil(duration / interval), pose, interval).completedSteps, 0);
+    assert.equal(feed(Math.ceil(300 / interval) + 2, 'straight', interval).status, 'complete',
+      `${pose} for ${duration}ms at ${interval}ms intervals`);
+  }
+  const still = session(['blink'], true, ATTENDANCE_LIVENESS_CONFIG);
+  assert.equal(still(60, 'straight', interval).completedSteps, 0);
+  assert.equal(still(10, 'wink', interval).completedSteps, 0);
+}
+console.log('PASS attendance timings accept a blink and reject a still face or wink.');

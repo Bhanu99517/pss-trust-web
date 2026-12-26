@@ -1,6 +1,6 @@
 /** Shared guided capture for the existing registration and attendance pages.
  * No network or database operations. The caller owns returned buffers. */
-import { createFaceLivenessSession, type LivenessProgress, type LivenessChallenge } from './faceLiveness.ts';
+import { createFaceLivenessSession, ATTENDANCE_LIVENESS_CONFIG, type LivenessProgress, type LivenessChallenge } from './faceLiveness.ts';
 import { PAD_OBSERVE, makePadInput, observePresentation, type PadObservation } from './facePad.ts';
 import {
   captureVideoFrame, clearCapturedFrame, scanFaceFrameWithDescriptor,
@@ -128,10 +128,13 @@ export async function runFaceCapture(
   challenges?: readonly LivenessChallenge[],
 ): Promise<{samples: FaceDescriptorResult[]; enrollmentPhoto: Blob | null; pad?: PadObservation}> {
   signal.throwIfAborted();
+  const attendance = !includeEnrollmentPhoto && challenges !== undefined;
   const session = createFaceLivenessSession({
     challenges,
-    attendance: !includeEnrollmentPhoto && challenges !== undefined,
+    attendance,
+    config: attendance ? ATTENDANCE_LIVENESS_CONFIG : undefined,
   });
+  const sampleGapMs = attendance ? 110 : 200;
   const identity = new FaceContinuityGuard();
   let state = session.getProgress();
   let anchored = false;
@@ -181,9 +184,9 @@ export async function runFaceCapture(
           if (previous && frame.timestampMs - previous.timestampMs > 1800) {
             throw new Error('Camera processing was too slow for continuous samples. Please retry.');
           }
-          return !previous || (frame.timestampMs - previous.timestampMs >= 200 &&
-            frame.mediaTimeMs - previous.mediaTimeMs >= 200);
-        });
+          return !previous || (frame.timestampMs - previous.timestampMs >= sampleGapMs &&
+            frame.mediaTimeMs - previous.mediaTimeMs >= sampleGapMs);
+        }, { fast: attendance && state.status !== 'complete' });
         observation = result.observation;
         signal.throwIfAborted();
         if (state.status === 'failed') throw new Error(state.prompt);

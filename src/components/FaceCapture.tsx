@@ -16,7 +16,7 @@ interface Props {
   onComplete?: () => void;
   // A server-issued attendance challenge starts immediately after the geofence check.
   challenges?: readonly LivenessChallenge[];
-  onSampling?: (signal: AbortSignal) => void;
+  onScanStart?: (signal: AbortSignal) => void;
   onStopped?: (message: string) => void;
 }
 
@@ -37,7 +37,7 @@ function cameraMessage(error: unknown) {
 }
 
 /** Shared camera UI for the two existing pages. No new page or data route. */
-export default function FaceCapture({ mode, onCaptured, onComplete, challenges, onSampling, onStopped }: Props) {
+export default function FaceCapture({ mode, onCaptured, onComplete, challenges, onScanStart, onStopped }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const attemptRef = useRef<AbortController | null>(null);
@@ -112,9 +112,9 @@ export default function FaceCapture({ mode, onCaptured, onComplete, challenges, 
       signal.throwIfAborted();
       if (!video || !current()) return;
       setPhase('capture');
+      onScanStart?.(signal);
       result = await runFaceCapture(video, signal, value => {
         if (!current()) return;
-        if (value.stage === 'sampling' && value.samples === 0) onSampling?.(signal);
         setProgress(value);
       }, mode === 'enroll', challenges);
       signal.throwIfAborted();
