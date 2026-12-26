@@ -1236,12 +1236,12 @@ function AppContent() {
                 </SessionGate>
               } />
               <Route path="/daily-attendance" element={
-                <SessionGate key={gateKey} roles={ALL_PORTAL_ROLES} loginPath="/signup">
-                  {(_session, logout) => (
+                <SessionGate key={gateKey} allowAnonymous roles={ALL_PORTAL_ROLES}>
+                  {(session, logout) => session ? (
                     <AttendancePage onLogout={logout}>
-                      <Attendance onBack={backHome} />
+                      <Attendance onBack={backHome} staff={isStaffRole(session.user.role)} />
                     </AttendancePage>
-                  )}
+                  ) : <Attendance onBack={backHome} staff={false} />}
                 </SessionGate>
               } />
               <Route path="/student-attendance" element={

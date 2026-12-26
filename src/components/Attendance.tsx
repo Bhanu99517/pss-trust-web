@@ -1,18 +1,9 @@
-/**
- * PSS Trust — daily staff-supervised attendance.
- * Replace src/components/Attendance.tsx. Requires the staged attendance API
- * and the verified-session route gate in App.tsx. Keep the route and feature
- * flags disabled until the complete staging cutover has passed testing.
- *
- * No browser database client, biometric template, camera, GPS, or local token.
- * Branch/roster rights and date/duplicate handling are enforced by the server.
- * This screen is manual staff attendance, not automatic face attendance.
- */
+import FaceAttendance from './FaceAttendance';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, CalendarDays, CheckCircle2, ClipboardCheck, Loader2, RefreshCw, Search, ShieldCheck, AlertCircle } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ClipboardCheck, Loader2, RefreshCw, Search, AlertCircle } from 'lucide-react';
 
-interface AttendanceProps { onBack: () => void }
+interface AttendanceProps { onBack: () => void; staff: boolean }
 
 const PAGE_SIZE = 30;
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -21,14 +12,11 @@ type Status = typeof STATUSES[number];
 type Branch = { branchName: string; canView: true; canMark: boolean };
 type Student = { studentId: string; trustId: string; fullName: string; branchName: string; todayStatus: Status | null };
 type Roster = { branchName: string; todayDate: string; students: Student[]; nextCursor: string | null };
-type MarkReceipt = { studentId: string; date: string; status: 'present'; outcome: 'recorded' | 'already-present' };
 type View = 'checking' | 'staff' | 'student' | 'unavailable' | 'sign-in' | 'denied';
 type Operation = { action: 'list-branches' }
-  | { action: 'staff-roster'; branchName: string; search: string; afterStudentId: string | null; limit: number }
-  | { action: 'mark-present'; studentId: string; attestation: 'observed-in-person' };
+  | { action: 'staff-roster'; branchName: string; search: string; afterStudentId: string | null; limit: number };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const STAFF = ['chairman', 'super_incharge', 'branch_incharge'];
 const BUTTON = 'inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 const PRIMARY = BUTTON + ' bg-slate-900 text-white hover:bg-slate-800';
 const SECONDARY = BUTTON + ' border border-slate-200 bg-white text-slate-700 hover:bg-slate-50';
@@ -61,7 +49,7 @@ class AttendanceError extends Error {
 }
 function invalidReply(): never { throw new AttendanceError(503); }
 
-async function post(path: '/api/auth' | '/api/attendance', body: Operation | { action: 'session' }, signal: AbortSignal): Promise<Record<string, unknown>> {
+async function post(path: '/api/attendance', body: Operation, signal: AbortSignal): Promise<Record<string, unknown>> {
   const response = await fetch(path, {
     method: 'POST',
     mode: 'same-origin',
@@ -109,12 +97,6 @@ function parseRoster(payload: Record<string, unknown>, branchName: string, after
   return { branchName, todayDate: payload.todayDate, students, nextCursor: typeof cursor === 'string' ? cursor.toLowerCase() : null };
 }
 
-function parseMark(payload: Record<string, unknown>, studentId: string): MarkReceipt {
-  if (payload.studentId !== studentId || !date(payload.date) || payload.status !== 'present' ||
-      (payload.outcome !== 'recorded' && payload.outcome !== 'already-present')) invalidReply();
-  return { studentId, date: payload.date, status: 'present', outcome: payload.outcome };
-}
-
 function message(error: unknown): string {
   if (error instanceof AttendanceError) {
     if (error.status === 401) return 'Your verified session is no longer available. Sign in again.';
@@ -144,15 +126,8 @@ function displayDate(value: string): string {
     .format(new Date(value + 'T00:00:00Z'));
 }
 
-/** UX-only midnight guard. Server date remains authoritative. */
-function apparentIndiaDate(): string {
-  const parts = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value ?? '';
-  return get('year') + '-' + get('month') + '-' + get('day');
-}
-
-export default function Attendance({ onBack }: AttendanceProps) {
-  const [view, setView] = useState<View>('checking');
+export default function Attendance({ onBack, staff }: AttendanceProps) {
+  const [view, setView] = useState<View>(staff ? 'checking' : 'student');
   const [busy, setBusy] = useState(false);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [today, setToday] = useState('');
@@ -161,53 +136,42 @@ export default function Attendance({ onBack }: AttendanceProps) {
   const [submittedSearch, setSubmittedSearch] = useState('');
   const [roster, setRoster] = useState<Roster | null>(null);
   const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [observed, setObserved] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const active = useRef<AbortController | null>(null);
   const mounted = useRef(false);
 
   const branch = branches.find(item => item.branchName === branchName);
-  const student = roster?.students.find(item => item.studentId === selected);
   const busyNow = () => busy || active.current !== null;
 
   function resetRoster() {
     setRoster(null);
     setPage(1);
-    setSelected(null);
-    setObserved(false);
   }
 
-  function fail(error: unknown, marking: boolean) {
-    // Fail closed on read/write error. Require a fresh roster before marking.
+  function fail(error: unknown) {
+    // Clear private roster data when access or a request fails.
     resetRoster();
-    setNotice('');
     if (error instanceof AttendanceError && (error.status === 401 || error.status === 403)) {
       setBranches([]);
       setBranchName('');
       setToday('');
       setView(error.status === 401 ? 'sign-in' : 'denied');
     }
-    const extra = marking
-      ? ' Check the current roster before trying another mark; the earlier request may have completed.'
-      : '';
-    setError(message(error) + extra);
+    setError(message(error));
   }
 
-  async function run(task: (signal: AbortSignal) => Promise<void>, marking = false) {
+  async function run(task: (signal: AbortSignal) => Promise<void>) {
     if (!mounted.current || active.current) return;
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
     setError('');
-    setNotice('');
     const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
       await task(controller.signal);
       if (controller.signal.aborted) throw new AttendanceError(503);
     } catch (error) {
-      if (mounted.current && active.current === controller) fail(error, marking);
+      if (mounted.current && active.current === controller) fail(error);
     } finally {
       window.clearTimeout(timeout);
       if (active.current === controller) {
@@ -232,17 +196,6 @@ export default function Attendance({ onBack }: AttendanceProps) {
     resetRoster();
     await run(async signal => {
       try {
-        const session = await post('/api/auth', { action: 'session' }, signal);
-        if (!current(signal)) return;
-        if (session.authenticated === false) { setView('sign-in'); return; }
-        if (session.authenticated !== true || !record(session.user) ||
-            typeof session.expiresAt !== 'number' || !Number.isSafeInteger(session.expiresAt) ||
-            session.expiresAt <= Date.now()) invalidReply();
-        if (session.user.role === 'student') { setView('student'); return; }
-        if (typeof session.user.role !== 'string' || !STAFF.includes(session.user.role)) {
-          setView('denied');
-          return;
-        }
         const data = parseBranches(await post('/api/attendance', { action: 'list-branches' }, signal));
         if (!current(signal)) return;
         setBranches(data.branches);
@@ -257,7 +210,7 @@ export default function Attendance({ onBack }: AttendanceProps) {
 
   useEffect(() => {
     mounted.current = true;
-    void initialize();
+    if (staff) void initialize();
     return () => {
       mounted.current = false;
       active.current?.abort();
@@ -265,7 +218,7 @@ export default function Attendance({ onBack }: AttendanceProps) {
     };
     // New mount is keyed by the parent verified-session gate.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [staff]);
 
   async function loadRoster(name: string, term: string, cursor: string | null, nextPage: number) {
     if (busyNow() || !branches.some(item => item.branchName === name && item.canView)) return;
@@ -282,45 +235,12 @@ export default function Attendance({ onBack }: AttendanceProps) {
     });
   }
 
-  async function markPresent() {
-    if (busyNow() || view !== 'staff' || !branch?.canMark || !roster || !student ||
-        roster.branchName !== branchName || student.todayStatus !== null || !observed) return;
-    if (roster.todayDate !== apparentIndiaDate()) {
-      resetRoster();
-      setError('The date may have changed. Refresh the roster before marking attendance.');
-      return;
-    }
-    const target = student.studentId;
-    const displayedDate = roster.todayDate;
-    setObserved(false);
-    await run(async signal => {
-      const receipt = parseMark(await post('/api/attendance', {
-        action: 'mark-present', studentId: target, attestation: 'observed-in-person',
-      }, signal), target);
-      if (!current(signal)) return;
-      setSelected(null);
-      setObserved(false);
-      // An interrupted or midnight-crossing write is never automatically retried.
-      if (receipt.date !== displayedDate) {
-        resetRoster();
-        setToday(receipt.date);
-        setNotice('Server confirmed ' + statusLabel(receipt.status).toLowerCase() + ' for ' + displayDate(receipt.date) + '. Refresh for the current roster.');
-        return;
-      }
-      setRoster(previous => previous && previous.todayDate === receipt.date
-        ? { ...previous, students: previous.students.map(item => item.studentId === target ? { ...item, todayStatus: 'present' } : item) }
-        : null);
-      setNotice((receipt.outcome === 'already-present' ? 'Attendance was already recorded' : 'Attendance recorded') + ' for ' + displayDate(receipt.date) + '.');
-    }, true);
-  }
-
   const chooseBranch = (name: string) => {
     if (busyNow()) return;
     setBranchName(name);
     setSearch('');
     setSubmittedSearch('');
     resetRoster();
-    setNotice('');
     setError('');
     if (name) void loadRoster(name, '', null, 1);
   };
@@ -341,19 +261,20 @@ export default function Attendance({ onBack }: AttendanceProps) {
             <ClipboardCheck className="h-7 w-7 text-teal-300" aria-hidden="true" />
             <h1 className="text-2xl font-bold">Daily Attendance</h1>
           </div>
-          <p className="mt-3 text-sm text-slate-300">In-person attendance, recorded by authorized PSS Trust staff.</p>
+          <p className="mt-3 text-sm text-slate-300">{staff ? 'Staff access · Assigned branches' : 'Student check-in · No login required'}</p>
           {view === 'staff' && today && <p className="mt-4 flex items-center gap-2 text-sm font-medium text-teal-200"><CalendarDays className="h-4 w-4" aria-hidden="true" />{displayDate(today)} · India time</p>}
         </header>
 
         {error && <div role="alert" className="flex gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" /><span>{error}</span></div>}
-        {notice && <div role="status" className="flex gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" /><span>{notice}</span></div>}
         {view === 'checking' && <div role="status" className="rounded-2xl bg-white p-8 text-center text-sm text-slate-600"><Loader2 className="mx-auto mb-3 h-6 w-6 animate-spin" aria-hidden="true" />{busy ? 'Checking your session and permissions…' : 'Unable to verify attendance access.'}{!busy && <button className={SECONDARY + ' mt-4'} type="button" onClick={() => void initialize()}>Retry</button>}</div>}
 
+        {(view === 'student' || view === 'staff') && (
+          <FaceAttendance key={view} staff={view === 'staff'} onRecorded={resetRoster} />
+        )}
         {view === 'student' && (
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
-            <h2 className="text-lg font-semibold text-slate-900">Attend in person</h2>
-            <p className="text-sm leading-relaxed text-slate-600">Ask an authorized branch staff member to record your attendance. Student self-marking and automatic face attendance are not enabled.</p>
-            <div className="flex flex-wrap gap-3"><Link to="/student-attendance" className={PRIMARY}>View my attendance</Link><Link to="/fee-application" className={SECONDARY}>Fee application</Link><Link to="/check-status" className={SECONDARY}>Check application status</Link></div>
+          <div className="flex flex-wrap gap-3">
+            <Link to="/admin-login" className={SECONDARY}>Staff sign-in</Link>
+            <Link to="/student-attendance" className={SECONDARY}>View my attendance</Link>
           </div>
         )}
 
@@ -370,7 +291,8 @@ export default function Attendance({ onBack }: AttendanceProps) {
         )}
 
         {view === 'staff' && (
-          <div className="space-y-5">
+          <details className="space-y-4">
+            <summary className="cursor-pointer font-semibold text-slate-700">View branch roster</summary>
             <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6" aria-busy={busy}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-lg font-semibold text-slate-900">Branch attendance</h2>
@@ -382,12 +304,11 @@ export default function Attendance({ onBack }: AttendanceProps) {
                     <span className="text-sm font-semibold text-slate-700">Select branch</span>
                     <select value={branchName} className={FIELD} disabled={busy} onChange={event => chooseBranch(event.target.value)}>
                       <option value="">Choose an assigned branch</option>
-                      {branches.map(item => <option key={item.branchName} value={item.branchName}>{item.branchName}{!item.canMark ? ' (view only)' : ''}</option>)}
+                      {branches.map(item => <option key={item.branchName} value={item.branchName}>{item.branchName}</option>)}
                     </select>
                   </label>
                   {branch && (
                     <>
-                      <div className="flex items-center gap-2 text-sm text-slate-600"><ShieldCheck className="h-4 w-4 text-teal-700" aria-hidden="true" />{branch.canMark ? 'View and record attendance' : 'View only — marking is not permitted'}</div>
                       <form onSubmit={submitSearch} className="flex flex-wrap items-end gap-3">
                         <label className="min-w-[12rem] flex-1 space-y-2">
                           <span className="text-sm font-semibold text-slate-700">Find student by name or SID</span>
@@ -416,7 +337,6 @@ export default function Attendance({ onBack }: AttendanceProps) {
                           <p className="mt-1 break-words text-xs text-slate-500">SID: {item.trustId}</p>
                         </div>
                         <span className={'rounded-full px-3 py-1 text-xs font-medium ' + (item.todayStatus === 'present' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600')}>{statusLabel(item.todayStatus)}</span>
-                        {branch.canMark && item.todayStatus === null && <button type="button" disabled={busy} className={SECONDARY} aria-pressed={selected === item.studentId} onClick={() => { setSelected(item.studentId); setObserved(false); setNotice(''); setError(''); }}>Select</button>}
                       </li>
                     ))}
                   </ul>
@@ -428,27 +348,7 @@ export default function Attendance({ onBack }: AttendanceProps) {
               </div>
             )}
 
-            {student && roster && branch?.canMark && student.todayStatus === null && (
-              <div className="space-y-4 rounded-2xl border-2 border-teal-200 bg-white p-5 sm:p-6">
-                <h2 className="text-lg font-semibold text-slate-900">Confirm in-person attendance</h2>
-                <dl className="grid gap-2 text-sm text-slate-700 sm:grid-cols-2">
-                  <div><dt className="font-semibold">Student</dt><dd className="break-words">{student.fullName}</dd></div>
-                  <div><dt className="font-semibold">SID</dt><dd className="break-words">{student.trustId}</dd></div>
-                  <div><dt className="font-semibold">Branch</dt><dd className="break-words">{student.branchName}</dd></div>
-                  <div><dt className="font-semibold">Roster date (IST)</dt><dd>{displayDate(roster.todayDate)}</dd></div>
-                </dl>
-                <label className="flex items-start gap-3 rounded-xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-800">
-                  <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-teal-700" checked={observed} disabled={busy} onChange={event => setObserved(event.target.checked)} />
-                  <span>I personally observed this student present in person and confirm the selected identity. I understand that the server records the actual India calendar date at submission.</span>
-                </label>
-                <div className="flex flex-wrap gap-3">
-                  <button type="button" className={PRIMARY} disabled={busy || !observed} onClick={() => void markPresent()}><CheckCircle2 className="h-5 w-5" aria-hidden="true" /> Mark present</button>
-                  <button type="button" className={SECONDARY} disabled={busy} onClick={() => { setSelected(null); setObserved(false); }}>Cancel</button>
-                </div>
-                <p className="text-xs leading-relaxed text-slate-500">Existing records are not overwritten. Contact authorized staff to resolve any attendance correction.</p>
-              </div>
-            )}
-          </div>
+          </details>
         )}
       </div>
     </section>

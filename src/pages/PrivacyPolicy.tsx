@@ -57,13 +57,13 @@ const PrivacyPolicy: React.FC = () => {
 
             <h2 className="text-xl font-bold text-slate-800 mb-4 border-l-4 border-emerald-500 pl-4 text-left">2.3 Biometric Data — Face Recognition</h2>
             <div className="bg-red-50 border-l-4 border-red-600 p-4 rounded-r-lg mb-6">
-              <p className="text-red-900 text-sm font-bold m-0">⚠️ Important: We collect and process biometric data in the form of facial feature vectors for the purpose of automated daily attendance marking.</p>
+              <p className="text-red-900 text-sm font-bold m-0">Daily attendance uses a face match and a location check at your registered branch.</p>
             </div>
             <ul className="list-disc pl-6 text-slate-600 mb-8 space-y-2 text-left">
-              <li>A photograph of your face is captured via your device's webcam during the face registration process.</li>
-              <li>A mathematical representation (128-point float descriptor vector) of your facial features is computed using the face-api.js library running entirely in your browser.</li>
-              <li>Both the face photograph and the descriptor vector are stored securely in our Supabase cloud storage.</li>
-              <li>This biometric data is used exclusively for attendance verification — it is never shared with third parties or used for any other purpose.</li>
+              <li>Students can enter their ID without signing in. Before verification, the student view shows initials only. Approved staff see names within their assigned branches.</li>
+              <li>The browser checks live camera movements and calculates three face descriptors using face-api.js. It sends these numbers and the device location to our server to compare with that student’s registered face and the branch boundary.</li>
+              <li>The daily check does not upload photos or save live descriptors or GPS coordinates in attendance records. We keep the attendance result and audit events. Registration data is separate.</li>
+              <li>Ask branch staff for help if you cannot use the camera, need another way to record attendance or wish to withdraw permission.</li>
             </ul>
 
             <h2 className="text-xl font-bold text-slate-800 mb-4 border-l-4 border-emerald-500 pl-4 text-left">2.4 Financial & Welfare Application Data</h2>
@@ -87,8 +87,8 @@ const PrivacyPolicy: React.FC = () => {
                   </tr>
                   <tr className="border-b border-slate-200 hover:bg-slate-50 transition-colors">
                     <td className="p-3 border border-slate-200">Face-based daily attendance marking</td>
-                    <td className="p-3 border border-slate-200">Explicit consent at face registration step</td>
-                    <td className="p-3 border border-slate-200">Face photo, face descriptor vector</td>
+                    <td className="p-3 border border-slate-200">Documented registration permission and confirmation at check-in</td>
+                    <td className="p-3 border border-slate-200">Face descriptors and device location</td>
                   </tr>
                   <tr className="border-b border-slate-200 hover:bg-slate-50 transition-colors">
                     <td className="p-3 border border-slate-200">Processing fee assistance applications</td>

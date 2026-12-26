@@ -1,10 +1,9 @@
-/** PSS Trust production attendance: verified session and assigned branch scope.
- * Staff observe and mark attendance; students read their own history.
- * Existing database attendance RPC is authoritative. No automatic biometric attendance. */
+/** Protected attendance history, staff controls, and restricted face self-checks. */
+import { isIP } from 'node:net';
 import { originalProject, serviceKey } from '../server/portalKeys.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 
 const SESSION_COOKIE = '__Host-pss-session';
 const PRODUCTION_ORIGIN = 'https://pss-trust.vercel.app';
@@ -17,7 +16,7 @@ function targetProjectRef(): string {
 }
 const RPC = 'pss_attendance_action';
 const DB_TIMEOUT_MS = 12_000;
-const MAX_BODY_BYTES = 4096;
+const MAX_BODY_BYTES = 16 * 1024;
 const MAX_BRANCHES = 100;
 const MAX_ROSTER = 50;
 const MIN_YEAR = 2000;
@@ -30,8 +29,7 @@ type Operation =
   | { action: 'list-branches' }
   | { action: 'staff-roster'; branchName: string; search: string; afterStudentId: string | null; limit: number }
   | { action: 'my-history'; year: number }
-  | { action: 'student-history'; studentId: string; year: number }
-  | { action: 'mark-present'; studentId: string; attestation: 'observed-in-person' };
+  | { action: 'student-history'; studentId: string; year: number };
 
 type Student = { studentId: string; trustId: string; fullName: string; branchName: string };
 type RosterStudent = Student & { todayStatus: AttendanceStatus | null };
@@ -40,10 +38,20 @@ type HistoryRecord = { date: string; status: AttendanceStatus };
 type Receipt =
   | { success: true; todayDate: string; branches: Branch[] }
   | { success: true; todayDate: string; branchName: string; students: RosterStudent[]; nextCursor: string | null }
-  | { success: true; year: number; student: Student; records: HistoryRecord[] }
-  | { success: true; studentId: string; date: string; status: 'present'; outcome: 'recorded' | 'already-present' };
+  | { success: true; year: number; student: Student; records: HistoryRecord[] };
 
 const ERROR_MAP = {
+  student_unavailable: [404, 'Check the student ID or ask branch staff to confirm the face registration.'],
+  no_geofence: [409, 'The branch location is missing or invalid. Ask the chairman to update the branch geofence.'],
+  location_invalid: [422, 'Turn on precise location, check your device time and move nearer the branch centre.'],
+  outside_branch: [403, 'You are outside the registered branch boundary. Try again at your own branch.'],
+  scan_expired: [409, 'This scan expired or was already used. Search for the student again.'],
+  consent_required: [403, 'Current permission for face attendance is required. Please contact branch staff.'],
+  not_registered: [409, 'No usable face registration. Please contact branch staff.'],
+  review_required: [409, 'Branch staff must review the original registration before use.'],
+  invalid_date: [400, 'Choose the documented expiry date, from today to one year ahead.'],
+  no_match: [422, 'The face did not match this ID. Check the ID and retry in good light.'],
+  setup_required: [503, 'Face attendance setup is pending. Ask the administrator to install PSS-Face-Attendance.sql.'],
   unauthenticated: [401, 'A verified session is required. Please sign in again.'],
   forbidden: [403, 'Your account is not authorized for this attendance action.'],
   not_found: [403, 'Your account is not authorized for this attendance action.'],
@@ -269,11 +277,6 @@ function readOperation(body: JsonRecord): Operation {
       fields(body, ['action', 'studentId', 'year']);
       return { action: body.action, studentId: requestUuid(body.studentId), year: yearValue(body.year) };
 
-    case 'mark-present':
-      fields(body, ['action', 'studentId', 'attestation']);
-      if (body.attestation !== 'observed-in-person') throw invalidRequest();
-      return { action: body.action, studentId: requestUuid(body.studentId), attestation: body.attestation };
-
     default:
       throw invalidRequest();
   }
@@ -402,18 +405,126 @@ function readReceipt(result: unknown, operation: Operation): Receipt {
       return { success: true, year: operation.year, student, records };
     }
 
-    case 'mark-present': {
-      if (!isUuid(result.studentId) || result.studentId.toLowerCase() !== operation.studentId ||
-          result.status !== 'present' ||
-          (result.outcome !== 'recorded' && result.outcome !== 'already-present')) throw unavailable();
-      return {
-        success: true,
-        studentId: operation.studentId,
-        date: receiptDate(result.date),
-        status: 'present',
-        outcome: result.outcome,
-      };
-    }
+  }
+}
+
+const VISITOR_COOKIE = '__Host-pss-attendance';
+
+function validPlan(plan: unknown): plan is string[] {
+  return Array.isArray(plan) && plan.length === 3 && plan.includes('blink') &&
+    plan.includes('move-closer') && (plan.includes('turn-left') || plan.includes('turn-right'));
+}
+
+function readLocation(location: unknown) {
+  if (!isRecord(location)) throw invalidRequest();
+  fields(location, ['latitude', 'longitude', 'accuracy', 'timestamp']);
+  const { latitude, longitude, accuracy, timestamp } = location;
+  if (![latitude, longitude, accuracy, timestamp].every(Number.isFinite) ||
+      typeof latitude !== 'number' || Math.abs(latitude) > 90 ||
+      typeof longitude !== 'number' || Math.abs(longitude) > 180 ||
+      typeof accuracy !== 'number' || accuracy <= 0 || !Number.isSafeInteger(timestamp)) {
+    throw databaseRejection('location_invalid');
+  }
+  return { latitude, longitude, accuracy, timestamp };
+}
+
+// All fields that select the caller, account, permissions or rate bucket are
+// set here. Self-service never uses a staff session or a dashboard RPC.
+function faceOperation(body: JsonRecord): JsonRecord {
+  const { action, self } = body;
+  if (typeof self !== 'boolean') throw invalidRequest();
+  const common = { action, trustId: requestText(body.trustId, 80) };
+  const base = ['action', 'trustId', 'self'];
+  if (action === 'face-preview') {
+    fields(body, base);
+    return common;
+  }
+  base.push('ticket');
+  const ticket = requestUuid(body.ticket);
+  if (action === 'face-approve' && !self) {
+    fields(body, [...base, 'verified', 'guardian', 'until']);
+    if (body.verified !== true || typeof body.guardian !== 'boolean' || !isDate(body.until)) throw invalidRequest();
+    return { ...common, ticket, verified: true, guardian: body.guardian, until: body.until };
+  }
+  if (action === 'face-withdraw' && !self) {
+    fields(body, base);
+    return { ...common, ticket };
+  }
+  if (action === 'face-start') {
+    fields(body, [...base, 'location', 'consent']);
+    if (body.consent !== true) throw databaseRejection('consent_required');
+    return { ...common, ticket, location: readLocation(body.location), consent: true };
+  }
+  if (action === 'face-complete') {
+    fields(body, [...base, 'location', 'plan', 'samples']);
+    if (!validPlan(body.plan) || !Array.isArray(body.samples) || body.samples.length !== 3 ||
+        !body.samples.every(sample => Array.isArray(sample) && sample.length === 128 &&
+          sample.every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 100))) throw invalidRequest();
+    return { ...common, ticket, location: readLocation(body.location), plan: body.plan, samples: body.samples };
+  }
+  throw invalidRequest();
+}
+
+function visitorContext(req: VercelRequest, res: VercelResponse, preview: boolean) {
+  const key = serviceKey();
+  if (!key) throw unavailable();
+  const digest = (purpose: string, value: string) =>
+    createHmac('sha256', key).update('attendance:' + purpose + ':' + value).digest('hex').slice(0, 32);
+  const token = (header(req, 'cookie') ?? '').split(';').map(part => part.trim())
+    .find(part => part.startsWith(VISITOR_COOKIE + '='))?.slice(VISITOR_COOKIE.length + 1);
+  const valid = token && /^[A-Za-z0-9_-]{43}$/.test(token);
+  if (!valid && !preview) throw databaseRejection('scan_expired');
+  const value = valid ? token : randomBytes(32).toString('base64url');
+  if (preview) res.setHeader('Set-Cookie', VISITOR_COOKIE + '=' + value +
+    '; Max-Age=900; Path=/; HttpOnly; Secure; SameSite=Strict');
+  const ip = process.env.VERCEL === '1'
+    ? (header(req, 'x-vercel-forwarded-for') ?? header(req, 'x-forwarded-for') ?? '').split(',')[0].trim()
+    : '';
+  return {
+    visitor: digest('visit', value),
+    source: digest('network-' + Math.floor(Date.now() / 86400000), isIP(ip) ? ip : 'unknown'),
+  };
+}
+
+function faceReceipt(data: unknown, action: unknown, self: boolean) {
+  if (!isRecord(data)) throw unavailable();
+  if (data.ok === false) throw databaseRejection(data.errorCode);
+  if (data.ok !== true) throw unavailable();
+  if (action === 'face-preview') {
+    const { displayName, branchName, ticket, block, legacy, reviewed, guardian } = data;
+    if (!isUuid(ticket) || !textField(displayName, self ? 12 : 200) ||
+        !(block === null || (typeof block === 'string' && Object.hasOwn(ERROR_MAP, block)))) throw unavailable();
+    const basic = { success: true, ticket, displayName, block };
+    if (self) return basic;
+    if (!textField(branchName, 120) || ![legacy, reviewed, guardian].every(v => typeof v === 'boolean')) throw unavailable();
+    return { ...basic, branchName, legacy, reviewed, guardian, todayDate: receiptDate(data.todayDate) };
+  }
+  if (action === 'face-start' && isUuid(data.ticket) && validPlan(data.plan)) {
+    return { success: true, ticket: data.ticket, plan: data.plan };
+  }
+  if (!self && (action === 'face-approve' || action === 'face-withdraw') &&
+      data.reviewed === (action === 'face-approve')) return { success: true, reviewed: data.reviewed };
+  if (action === 'face-complete' && textField(data.fullName, 200) && data.status === 'present' &&
+      (data.outcome === 'recorded' || data.outcome === 'already-present')) {
+    return { success: true, fullName: data.fullName, date: receiptDate(data.date), outcome: data.outcome };
+  }
+  throw unavailable();
+}
+
+async function faceRequest(req: VercelRequest, res: VercelResponse, body: JsonRecord) {
+  const operation = faceOperation(body);
+  const self = body.self === true;
+  const digest = self ? null : sessionHash(req);
+  if (self) Object.assign(operation, visitorContext(req, res, body.action === 'face-preview'));
+  try {
+    const { data, error } = await database().rpc('pss_face_attendance', {
+      p_session_hash: digest, p_operation: operation,
+    }).abortSignal(AbortSignal.timeout(DB_TIMEOUT_MS));
+    if (error?.code === 'PGRST202' || error?.code === '42883') throw databaseRejection('setup_required');
+    if (error) throw unavailable();
+    res.status(200).json(faceReceipt(data, body.action, self));
+  } finally {
+    if (Array.isArray(operation.samples)) for (const sample of operation.samples) sample.fill(0);
   }
 }
 
@@ -442,8 +553,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   try {
     assertSameOrigin(req);
+    const body = readBody(req);
+    if (typeof body.action === 'string' && body.action.startsWith('face-')) {
+      await faceRequest(req, res, body);
+      return;
+    }
     const digest = sessionHash(req);
-    const operation = readOperation(readBody(req));
+    const operation = readOperation(body);
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), DB_TIMEOUT_MS);

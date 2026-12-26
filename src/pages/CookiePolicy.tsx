@@ -54,6 +54,11 @@ const CookiePolicy: React.FC = () => {
                     </td>
                   </tr>
                   <tr className="border-b border-slate-200 hover:bg-slate-50 transition-colors">
+                    <td className="p-3 border border-slate-200 font-bold">Attendance cookie</td>
+                    <td className="p-3 border border-slate-200">A random identifier links the ID search, location check and camera scan to one browser. It expires 15 minutes after the last student search.</td>
+                    <td className="p-3 border border-slate-200">Strictly necessary for self check-in</td>
+                  </tr>
+                  <tr className="border-b border-slate-200 hover:bg-slate-50 transition-colors">
                     <td className="p-3 border border-slate-200 font-bold">Service Worker Cache</td>
                     <td className="p-3 border border-slate-200">Caches app files for offline access and faster loading.</td>
                     <td className="p-3 border border-slate-200">

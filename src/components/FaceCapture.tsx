@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { loadFaceModels, type FaceDescriptorResult } from '../lib/faceModels';
 import { runFaceCapture, wipeObservations, type FaceCaptureProgress } from '../lib/faceCapture';
+import type { LivenessChallenge } from '../lib/faceLiveness';
 import { PAD_OBSERVE, type PadObservation } from '../lib/facePad';
 
 export interface CapturedFace {
@@ -13,6 +14,9 @@ interface Props {
   mode: 'enroll' | 'verify';
   onCaptured: (result: CapturedFace, signal: AbortSignal) => Promise<void>;
   onComplete?: () => void;
+  // A server-issued attendance challenge starts immediately after the geofence check.
+  challenges?: readonly LivenessChallenge[];
+  onStopped?: (message: string) => void;
 }
 
 type Phase = 'idle' | 'loading' | 'camera' | 'capture' | 'saving' | 'done';
@@ -32,7 +36,7 @@ function cameraMessage(error: unknown) {
 }
 
 /** Shared camera UI for the two existing pages. No new page or data route. */
-export default function FaceCapture({ mode, onCaptured, onComplete }: Props) {
+export default function FaceCapture({ mode, onCaptured, onComplete, challenges, onStopped }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const attemptRef = useRef<AbortController | null>(null);
@@ -52,6 +56,7 @@ export default function FaceCapture({ mode, onCaptured, onComplete }: Props) {
 
   useEffect(() => {
     alive.current = true;
+    const kick = challenges ? window.setTimeout(() => void start(), 0) : undefined;
     const onHidden = () => {
       if (document.hidden && attemptRef.current && !committing.current) {
         attemptRef.current.abort();
@@ -60,6 +65,7 @@ export default function FaceCapture({ mode, onCaptured, onComplete }: Props) {
     };
     document.addEventListener('visibilitychange', onHidden);
     return () => {
+      window.clearTimeout(kick);
       alive.current = false;
       attemptRef.current?.abort();
       attemptRef.current = null;
@@ -100,7 +106,7 @@ export default function FaceCapture({ mode, onCaptured, onComplete }: Props) {
       setPhase('capture');
       result = await runFaceCapture(video, signal, value => {
         if (current()) setProgress(value);
-      }, mode === 'enroll');
+      }, mode === 'enroll', challenges);
       signal.throwIfAborted();
       if (current()) setPad(result.pad ?? null);
       endCamera();
@@ -115,7 +121,9 @@ export default function FaceCapture({ mode, onCaptured, onComplete }: Props) {
       }, 1700);
     } catch (cause) {
       if (alive.current && attemptRef.current === controller) {
-        setError(signal.aborted ? 'Capture stopped. Start a new scan when ready.' : cameraMessage(cause));
+        const detail = signal.aborted ? 'Capture stopped. Start a new scan when ready.' : cameraMessage(cause);
+        setError(detail);
+        onStopped?.(detail);
         setPhase('idle');
       }
     } finally {
@@ -139,6 +147,39 @@ export default function FaceCapture({ mode, onCaptured, onComplete }: Props) {
     phase === 'done' ? (mode === 'enroll' ? 'Face registered successfully!' : 'Attendance marked!') :
     scanning ? progress?.message ?? 'Keep your face inside the guide and look straight ahead.' :
     'Use good front lighting. Remove obstructions and keep only your face in view.';
+
+  if (mode === 'verify' && challenges) {
+    const clear = scanning && progress?.qualityReady === true;
+    const ring = !scanning ? 'border-slate-300 ring-slate-100'
+      : clear ? 'border-emerald-500 ring-emerald-100' : 'border-red-500 ring-red-100';
+    return <div className="space-y-5 text-center">
+      <div className={'relative mx-auto aspect-square w-full max-w-[min(300px,43dvh)] overflow-hidden rounded-full border-[6px] bg-slate-950 ring-4 transition-colors ' + ring}>
+        <video ref={videoRef} aria-label="Live camera preview" autoPlay playsInline muted
+          className="absolute inset-0 h-full w-full scale-x-[-1] object-cover" />
+        {!scanning && <div className="absolute inset-0 grid place-items-center bg-slate-900">
+          <Loader2 className="h-10 w-10 animate-spin text-white" aria-hidden="true" />
+        </div>}
+      </div>
+      <div role="status" aria-live="polite" className="min-h-24 space-y-2">
+        {scanning && <p className={'text-sm font-semibold ' + (clear ? 'text-emerald-700' : 'text-red-700')}>
+          {clear ? 'Face detected · Clear image · Good lighting' : (progress?.quality || 'Centre your face inside the circle')}
+        </p>}
+        <p className="text-lg font-semibold">
+          {scanning && !clear ? 'The next step starts automatically when the ring turns green.' : message}
+        </p>
+      </div>
+      {scanning && progress && <div className="mx-auto max-w-xs space-y-2">
+        <div className="flex gap-1.5" aria-hidden="true">
+          {Array.from({ length: progress.totalSteps + 3 }, (_, i) =>
+            <span key={i} className={'h-1.5 flex-1 rounded-full ' + (i < progress.steps + progress.samples ? 'bg-emerald-500' : 'bg-slate-200')} />)}
+        </div>
+        <p className="text-xs font-semibold text-slate-600">Movements {progress.steps}/{progress.totalSteps} · Samples {progress.samples}/3</p>
+      </div>}
+      {phase !== 'saving' && phase !== 'done' && <button type="button" onClick={() => {
+        attemptRef.current?.abort(); endCamera(); onStopped?.('Scan cancelled.');
+      }} className="w-full rounded-xl border border-slate-300 bg-white py-3 font-semibold text-slate-700">Cancel capture</button>}
+    </div>;
+  }
 
   return (
     <div className="space-y-4">
@@ -177,7 +218,7 @@ export default function FaceCapture({ mode, onCaptured, onComplete }: Props) {
       {error && <div role="alert" className="flex gap-2 rounded-xl bg-red-50 p-3 text-left text-sm text-red-700">
         <AlertCircle className="h-5 w-5 shrink-0" /><span>{error}</span>
       </div>}
-      {phase === 'idle' && <button type="button" onClick={start} className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-4 font-bold text-white hover:bg-slate-800">
+      {phase === 'idle' && !challenges && <button type="button" onClick={start} className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-4 font-bold text-white hover:bg-slate-800">
         <Camera className="h-5 w-5" /> {mode === 'enroll' ? 'Start Face Registration' : 'Start Face Verification'}
       </button>}
       {busy && phase !== 'saving' && <button type="button" onClick={() => { attemptRef.current?.abort(); endCamera(); }} className="w-full rounded-xl bg-slate-100 py-3 font-semibold text-slate-700">Cancel capture</button>}

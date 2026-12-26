@@ -1,6 +1,6 @@
 /** Shared guided capture for the existing registration and attendance pages.
  * No network or database operations. The caller owns returned buffers. */
-import { createFaceLivenessSession, type LivenessProgress } from './faceLiveness.ts';
+import { createFaceLivenessSession, type LivenessProgress, type LivenessChallenge } from './faceLiveness.ts';
 import { PAD_OBSERVE, makePadInput, observePresentation, type PadObservation } from './facePad.ts';
 import {
   captureVideoFrame, clearCapturedFrame, scanFaceFrameWithDescriptor,
@@ -110,7 +110,8 @@ function progress(state: LivenessProgress, scan: FaceScanResult, samples: number
     totalSteps: state.totalSteps,
     samples,
     quality: scan.assessment.message,
-    qualityReady: scan.assessment.code === 'ready',
+    qualityReady: scan.faces.length === 1 && !!scan.captureQuality &&
+      scan.assessment.code === 'ready' && state.assessment.code === 'ready',
     detectorScore: scan.assessment.metrics?.detectorConfidence ?? null,
   };
 }
@@ -122,9 +123,10 @@ export async function runFaceCapture(
   signal: AbortSignal,
   onProgress: (value: FaceCaptureProgress) => void,
   includeEnrollmentPhoto = false,
+  challenges?: readonly LivenessChallenge[],
 ): Promise<{samples: FaceDescriptorResult[]; enrollmentPhoto: Blob | null; pad?: PadObservation}> {
   signal.throwIfAborted();
-  const session = createFaceLivenessSession();
+  const session = createFaceLivenessSession({ challenges });
   const identity = new FaceContinuityGuard();
   let state = session.getProgress();
   let anchored = false;
@@ -151,6 +153,11 @@ export async function runFaceCapture(
         let boundary = false;
         const result = await scanFaceFrameWithDescriptor(frame, scan => {
           signal.throwIfAborted();
+          // No challenge or sample may proceed without measured lighting,
+          // contrast and detail, including on cameras that cannot read pixels.
+          if (scan.assessment.code === 'ready' && !scan.captureQuality) {
+            throw new Error('Camera quality could not be measured. Please retry.');
+          }
           if (!sampling) {
             state = session.update(scan);
             boundary = state.status !== 'calibrating' && state.status !== 'failed' &&

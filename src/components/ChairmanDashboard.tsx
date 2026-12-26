@@ -258,7 +258,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
     const role = person.role === 'super_incharge' ? 'Super Incharge' : 'Branch Incharge';
     const details = [person.email, role, branches.join(', ')].join(' · ');
     if (!confirm('Have you independently verified this person and their assigned branches?\n\n' + details +
-      '\n\nApprove login and dashboard access for these branches? This does not grant attendance marking.')) return;
+      '\n\nApprove login, dashboard access and face attendance for these branches? Staff can review older registrations and supervise geofenced scans.')) return;
     void savePortal('approve-staff-login', {
       id: person.id, email: person.email, role: person.role, branches, verified: true,
     }, () => alert('Staff access approved. They can now use staff sign-in.'));
@@ -3082,7 +3082,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                     <input 
                       type="number" 
                       step="any"
-                      placeholder="17.1234"
+                      placeholder="17.1234" required min="-90" max="90"
                       className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-mono"
                       value={newBranchData.latitude}
                       onChange={(e) => setNewBranchData({...newBranchData, latitude: e.target.value})}
@@ -3093,7 +3093,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                     <input 
                       type="number" 
                       step="any"
-                      placeholder="78.5678"
+                      placeholder="78.5678" required min="-180" max="180"
                       className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-mono"
                       value={newBranchData.longitude}
                       onChange={(e) => setNewBranchData({...newBranchData, longitude: e.target.value})}
@@ -3162,8 +3162,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                     type="text" 
                     required
                     className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-bold"
-                    value={editingBranch.name}
-                    onChange={(e) => setEditingBranch({...editingBranch, name: e.target.value})}
+                    value={editingBranch.name} readOnly
                   />
                 </div>
 
@@ -3173,7 +3172,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                     <input 
                       type="number" 
                       step="any"
-                      placeholder="17.1234"
+                      placeholder="17.1234" required min="-90" max="90"
                       className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-mono"
                       value={editingBranch.latitude || ''}
                       onChange={(e) => setEditingBranch({...editingBranch, latitude: parseFloat(e.target.value)})}
@@ -3184,7 +3183,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                     <input 
                       type="number" 
                       step="any"
-                      placeholder="78.5678"
+                      placeholder="78.5678" required min="-180" max="180"
                       className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-mono"
                       value={editingBranch.longitude || ''}
                       onChange={(e) => setEditingBranch({...editingBranch, longitude: parseFloat(e.target.value)})}
@@ -3198,7 +3197,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                     type="number" 
                     placeholder="100"
                     className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-mono"
-                    value={editingBranch.radius || ''}
+                    required min={1} max={5000} value={editingBranch.radius || ''}
                     onChange={(e) => setEditingBranch({...editingBranch, radius: parseFloat(e.target.value)})}
                   />
                 </div>
