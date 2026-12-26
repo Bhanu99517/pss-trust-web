@@ -1,19 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarDays, ClipboardCheck, Loader2, RefreshCw, Search, AlertCircle } from 'lucide-react';
-
-// Roster data is discarded on close. Student check-in never mounts this panel.
-export default function StaffAttendanceTools() {
-  const [open, setOpen] = useState(false);
-  return (
-    <section className="space-y-4" aria-label="Attendance management">
-      <button type="button" className={SECONDARY} aria-expanded={open} onClick={() => setOpen(!open)}>
-        <ClipboardCheck className="h-5 w-5" aria-hidden="true" /> {open ? 'Close branch roster' : 'View branch roster'}
-      </button>
-      {open && <StaffRoster />}
-    </section>
-  );
-}
+import { CalendarDays, Loader2, RefreshCw, Search, AlertCircle } from 'lucide-react';
 
 const PAGE_SIZE = 30;
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -138,7 +125,8 @@ function displayDate(value: string): string {
     .format(new Date(value + 'T00:00:00Z'));
 }
 
-function StaffRoster() {
+// The dashboard unmounts this view on exit to discard the roster.
+export default function StaffAttendanceTools() {
   const [view, setView] = useState<View>('checking');
   const [busy, setBusy] = useState(false);
   const [branches, setBranches] = useState<Branch[]>([]);

@@ -1,10 +1,8 @@
-import StaffAttendanceTools from './StaffAttendanceTools';
+import DashboardLayout from './DashboardLayout';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Link } from 'react-router-dom';
 import { readDashboard, pausedAction, portalAction, openApplicationDocument } from '../lib/dashboardRead';
 import { 
-  Home,
   LogOut, 
   Users, 
   CheckCircle, 
@@ -23,7 +21,6 @@ import {
   Loader2,
   Lock,
   Pencil,
-  Settings,
   MessageSquare,
   GraduationCap,
   School,
@@ -37,8 +34,6 @@ import {
 import { exportJsonToExcel, exportMultiSheetExcel } from '../utils/exportToExcel';
 // Biometric mutation is deliberately not mounted during read recovery.
 const FaceRegistration = (_props: any) => <p>Face enrollment is paused during data recovery.</p>;
-
-const PSS_LOGO = "https://wojpyqvcargyffkyxfln.supabase.co/storage/v1/object/public/shared-files/42cb9343-6c24-4522-8ac5-0c27336aff3c/a84f56a0-4104-45b1-8c19-e9d129a3f77f.jpg";
 
 interface Student {
   id: string;
@@ -492,132 +487,72 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
     </main>
   );
   return (
-    <div className="min-h-screen bg-[#F8FAFC]">
-      {/* Dashboard Header */}
-      <header className="bg-white border-b border-slate-200 px-4 lg:px-8 py-4 flex justify-between items-center sticky top-0 z-40">
-        <Link to="/" className="flex items-center gap-4 group hover:opacity-90 transition-opacity">
-          <img src={PSS_LOGO} alt="PSS Logo" className="w-10 h-10 rounded-full" referrerPolicy="no-referrer" />
-          <div>
-            <h1 className="text-lg font-bold text-slate-800 leading-tight group-hover:text-blue-600 transition-colors">PSS Incharge Dashboard</h1>
-            <p className="text-xs font-medium text-slate-500">{inchargeBranches.join(', ')} Branch Portal</p>
-          </div>
-        </Link>
-        <div className="flex items-center gap-3">
-          <Link 
-            to="/"
-            className="flex items-center gap-2 px-3.5 py-2 border border-slate-200 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-bold text-sm transition-all shadow-sm"
-            title="Back to Home"
-          >
-            <Home className="w-4 h-4 text-slate-500" />
-            <span className="hidden sm:inline">Back to Home</span>
-          </Link>
-          <button 
-            onClick={onChangePassword}
-            className="flex items-center gap-2 px-3 py-2 text-slate-500 hover:text-slate-900 hover:bg-slate-50 transition-colors rounded-xl border border-slate-200 font-bold text-sm shadow-sm"
-            title="Settings & Security"
-            aria-label="Settings"
-          >
-            <Settings className="w-4 h-4 text-slate-500" />
-            <span className="hidden sm:inline">Settings</span>
-          </button>
-        </div>
-      </header>
-
-      <main className="max-w-7xl mx-auto p-4 lg:p-8 space-y-8">
-        <section aria-live="polite" className="rounded-2xl border border-slate-200 bg-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-bold text-slate-900">Secure portal</p>
-            <p className="text-xs text-slate-600">Access is limited to your verified account and assigned branches.</p>
-            {recoveryLoading && <p className="text-sm font-medium text-slate-600">Loading authorized records…</p>}
-            {recoveryError && <p role="alert" className="text-sm font-bold text-red-700">{recoveryError}</p>}
-          </div>
-          <div className="flex flex-wrap gap-3 items-center">
-            <Link to="/student-attendance" className="text-sm font-bold underline">Attendance history</Link>
-            <Link to="/daily-attendance" className="text-sm font-bold underline">Daily attendance</Link>
-            <button disabled={recoveryLoading} onClick={()=>setRecoveryReload(v=>v+1)} className="rounded-xl bg-slate-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-50">Refresh</button>
-          </div>
-        </section>
-
-        <StaffAttendanceTools />
-
+    <>
+      <DashboardLayout<typeof activeTab>
+        roleName="Incharge"
+        subtitle={inchargeBranches.join(', ') + ' Branch Portal'}
+        active={activeTab}
+        items={[
+          { id: 'students', count: studentsList.length },
+          { id: 'applications', count: applications.length },
+          { id: 'attendance', count: attendanceLogs.length },
+          { id: 'notices', count: notices.length },
+        ]}
+        onSelect={setActiveTab}
+        onSettings={onChangePassword}
+        onSignOut={handleLogoutClick}
+        onRefresh={() => setRecoveryReload(value => value + 1)}
+      >
         {/* Stats Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-4">
-            <div className="w-12 h-12 bg-blue-50 rounded-full flex items-center justify-center text-blue-600">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:gap-4">
+          <div className="flex flex-col items-start gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm xl:p-4 xl:flex-row xl:items-center xl:gap-3">
+            <div className="shrink-0 w-10 h-10 bg-blue-50 rounded-full flex items-center justify-center text-blue-600">
               <span className="text-xl font-bold">{studentsList.length}</span>
             </div>
             <div>
-              <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Total Students</p>
-              <p className="text-lg font-bold text-slate-900">Registered</p>
+              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider leading-tight">Total Students</p>
+              <p className="text-sm font-bold text-slate-900 leading-tight">Registered</p>
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-4">
-            <div className="w-12 h-12 bg-orange-50 rounded-full flex items-center justify-center text-orange-600">
+          <div className="flex flex-col items-start gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm xl:p-4 xl:flex-row xl:items-center xl:gap-3">
+            <div className="shrink-0 w-10 h-10 bg-orange-50 rounded-full flex items-center justify-center text-orange-600">
               <Clock className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Pending</p>
-              <p className="text-lg font-bold text-slate-900">{applications.filter(a => a.status === 'pending_branch').length} Applications</p>
+              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider leading-tight">Pending</p>
+              <p className="text-sm font-bold text-slate-900 leading-tight">{applications.filter(a => a.status === 'pending_branch').length} Applications</p>
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-4">
-            <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center text-emerald-600">
+          <div className="flex flex-col items-start gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm xl:p-4 xl:flex-row xl:items-center xl:gap-3">
+            <div className="shrink-0 w-10 h-10 bg-emerald-50 rounded-full flex items-center justify-center text-emerald-600">
               <CheckCircle className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Approved</p>
-              <p className="text-lg font-bold text-slate-900">{applications.filter(a => ['pending_super', 'pending_chairman', 'approved'].includes(a.status)).length} Applications</p>
+              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider leading-tight">Approved</p>
+              <p className="text-sm font-bold text-slate-900 leading-tight">{applications.filter(a => ['pending_super', 'pending_chairman', 'approved'].includes(a.status)).length} Applications</p>
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-4">
-            <div className="w-12 h-12 bg-red-50 rounded-full flex items-center justify-center text-red-600">
+          <div className="flex flex-col items-start gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm xl:p-4 xl:flex-row xl:items-center xl:gap-3">
+            <div className="shrink-0 w-10 h-10 bg-red-50 rounded-full flex items-center justify-center text-red-600">
               <CloseIcon className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Rejected</p>
-              <p className="text-lg font-bold text-slate-900">{applications.filter(a => a.status === 'rejected').length} Applications</p>
+              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider leading-tight">Rejected</p>
+              <p className="text-sm font-bold text-slate-900 leading-tight">{applications.filter(a => a.status === 'rejected').length} Applications</p>
             </div>
           </div>
-        </div>
-
-        {/* Tabs */}
-        <div style={{ backgroundColor: '#e7f8fc' }} className="flex border-b border-slate-200 overflow-x-auto scrollbar-hide">
-          <button 
-            onClick={() => setActiveTab('students')}
-            className={`px-8 py-4 text-sm font-bold transition-all whitespace-nowrap ${activeTab === 'students' ? 'text-slate-900 border-b-2 border-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
-          >
-            Students ({studentsList.length})
-          </button>
-          <button 
-            onClick={() => setActiveTab('applications')}
-            className={`px-8 py-4 text-sm font-bold transition-all whitespace-nowrap ${activeTab === 'applications' ? 'text-slate-900 border-b-2 border-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
-          >
-            Fee Applications ({applications.length})
-          </button>
-          <button 
-            onClick={() => setActiveTab('attendance')}
-            className={`px-8 py-4 text-sm font-bold transition-all whitespace-nowrap ${activeTab === 'attendance' ? 'text-slate-900 border-b-2 border-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
-          >
-            Today's Attendance ({attendanceLogs.length})
-          </button>
-          <button 
-            onClick={() => setActiveTab('notices')}
-            className={`px-8 py-4 text-sm font-bold transition-all whitespace-nowrap ${activeTab === 'notices' ? 'text-slate-900 border-b-2 border-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
-          >
-            Notices ({notices.length})
-          </button>
         </div>
 
         {/* Table Controls */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-          <div className="p-4 flex flex-col md:flex-row gap-4 items-stretch md:items-center">
-            <div className="relative flex-1 w-full">
+          <div className="flex flex-wrap items-center gap-3 p-4">
+            <div className="relative min-w-0 flex-[1_1_14rem]">
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
               <input 
-                type="text" 
+                type="text" aria-label="Search records"
                 placeholder={`Search by Name, Father's Name, Email, Mobile, College, Branch...`}
                 className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all text-sm"
                 value={searchTerm}
@@ -625,7 +560,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+            <div className="flex max-w-full flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5 text-slate-500 text-xs font-bold shrink-0">
                 <Filter className="w-4 h-4 text-slate-400" />
                 <span className="md:hidden text-slate-600">Filters:</span>
@@ -634,7 +569,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
               <select 
                 value={branchFilter}
                 onChange={(e) => setBranchFilter(e.target.value)}
-                className="flex-1 sm:flex-none min-w-[130px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm"
+                className="max-w-full flex-auto sm:flex-none min-w-[130px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm"
               >
                 <option value="All">All My Branches</option>
                 {inchargeBranches.map(b => (
@@ -647,7 +582,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                   <select 
                     value={filter}
                     onChange={(e) => setFilter(e.target.value)}
-                    className="flex-1 sm:flex-none min-w-[120px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm font-sans"
+                    className="max-w-full flex-auto sm:flex-none min-w-[120px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm font-sans"
                   >
                     <option value="Logged In">Active</option>
                     <option value="Not Logged In">Pending</option>
@@ -658,7 +593,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                   <select 
                     value={classFilter}
                     onChange={(e) => setClassFilter(e.target.value)}
-                    className="flex-1 sm:flex-none min-w-[130px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm font-sans"
+                    className="max-w-full flex-auto sm:flex-none min-w-[130px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm font-sans"
                   >
                     <option value="All">All Classes/Courses</option>
                     <option value="10th">School (10th)</option>
@@ -671,7 +606,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                   <select 
                     value={yearFilter}
                     onChange={(e) => setYearFilter(e.target.value)}
-                    className="flex-1 sm:flex-none min-w-[110px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm font-sans"
+                    className="max-w-full flex-auto sm:flex-none min-w-[110px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm font-sans"
                   >
                     <option value="All">All Years</option>
                     <option value="1st">1st Year</option>
@@ -686,7 +621,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                 <select 
                   value={appFilter}
                   onChange={(e) => setAppFilter(e.target.value)}
-                  className="flex-1 sm:flex-none min-w-[130px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm"
+                  className="max-w-full flex-auto sm:flex-none min-w-[130px] px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-slate-400 outline-none transition-all text-xs sm:text-sm font-medium bg-slate-50 text-slate-700 shadow-sm"
                 >
                   <option value="All">All Status</option>
                   <option value="pending_branch">Pending</option>
@@ -787,7 +722,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
                   {filteredStudents.map((student) => (
                     <tr key={student.id} className="hover:bg-slate-50/50 transition-colors">
                       <td className="px-6 py-6">
-                        <span className="px-3 py-1 bg-slate-100 rounded-full text-xs font-bold text-slate-600">
+                        <span className="whitespace-nowrap px-3 py-1 bg-slate-100 rounded-full text-xs font-bold text-slate-600">
                           {student.trust_id}
                         </span>
                       </td>
@@ -1064,7 +999,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
             </div>
           )}
         </div>
-      </main>
+      </DashboardLayout>
 
       {/* Logout Confirmation Modal */}
       <AnimatePresence>
@@ -2220,6 +2155,6 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
           </div>
         )}
       </AnimatePresence>
-    </div>
+    </>
   );
 }
