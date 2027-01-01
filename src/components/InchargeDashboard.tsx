@@ -477,11 +477,11 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
     exportMultiSheetExcel(sheets, `PSS_Incharge_Dashboard_Export_${dateStr}`);
   };
 
-  if (recoveryLoading || recoveryError) return (
+  if (recoveryError) return (
     <main className="min-h-screen bg-slate-50 grid place-items-center p-6">
       <section className="max-w-md rounded-3xl p-8 bg-white shadow border space-y-4">
         <h1 className="text-xl font-bold">PSS Trust Dashboard</h1>
-        <p role={recoveryError?'alert':'status'} className={recoveryError?'text-red-700':'text-slate-600'}>{recoveryError || 'Loading authorized records…'}</p>
+        <p role="alert" className="text-red-700">{recoveryError}</p>
         <div className="flex flex-wrap gap-3"><button disabled={recoveryLoading} className="bg-slate-900 text-white rounded-xl px-4 py-2 disabled:opacity-50" onClick={()=>setRecoveryReload(v=>v+1)}>Retry</button><button className="border rounded-xl px-4 py-2" onClick={onLogout}>Sign out</button></div>
       </section>
     </main>
@@ -489,6 +489,7 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
   return (
     <>
       <DashboardLayout<typeof activeTab>
+        loading={recoveryLoading}
         roleName="Incharge"
         subtitle={inchargeBranches.join(', ') + ' Branch Portal'}
         active={activeTab}

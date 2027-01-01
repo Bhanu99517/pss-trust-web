@@ -27,6 +27,7 @@ const selected = ' border-[#5973c5] bg-[#5973c5] text-white shadow-[0_4px_0_#405
 type Section = keyof typeof sections;
 type Item<T extends Section> = { id: T; count?: number; label?: string };
 type Props<T extends Section> = {
+  loading: boolean;
   roleName: string;
   subtitle: string;
   items: Item<T>[];
@@ -41,7 +42,7 @@ type Props<T extends Section> = {
 const action = 'inline-flex min-h-10 min-w-10 items-center justify-center gap-2 rounded-xl border border-blue-100 bg-blue-50 px-2.5 text-sm font-semibold text-blue-800 shadow-sm hover:bg-blue-100 focus-visible:outline-blue-700 sm:px-3';
 
 export default function DashboardLayout<T extends Section>({
-  roleName, subtitle, items, active, onSelect, onSettings, onSignOut, onRefresh, children,
+  loading, roleName, subtitle, items, active, onSelect, onSettings, onSignOut, onRefresh, children,
 }: Props<T>) {
   const [menuOpen, setMenuOpen] = useState(false);
   const reducedMotion = useReducedMotion();
@@ -79,7 +80,7 @@ export default function DashboardLayout<T extends Section>({
   const makeItem = ({ id, count, label }: Item<T>) => ({
     label: label ?? sections[id],
     icon: icons[id],
-    count,
+    count: loading ? undefined : count,
     active: !rosterOpen && id === active,
     onClick: () => showSection(id),
   });
@@ -177,12 +178,14 @@ export default function DashboardLayout<T extends Section>({
               <X size={17} aria-hidden="true" /><span className="hidden sm:inline">Close branch roster</span>
             </button>
           ) : (
-            <button type="button" className={action} aria-label="Refresh" onClick={onRefresh}>
+            <button type="button" className={action} disabled={loading} aria-label="Refresh" onClick={onRefresh}>
               <RefreshCw size={16} aria-hidden="true" /><span className="hidden sm:inline">Refresh</span>
             </button>
           )}
         </div>
-        {rosterOpen ? <StaffAttendanceTools /> : children}
+        {rosterOpen ? <StaffAttendanceTools /> : loading ? (
+          <div role="status" aria-label="Loading records" className="h-1 rounded-full bg-blue-200 motion-safe:animate-pulse" />
+        ) : children}
       </div>
     </div>
   );
