@@ -1,60 +1,55 @@
-import { motion } from 'motion/react';
-import { supabase } from '../supabaseClient';
+import { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import FaceCapture, { type CapturedFace } from './FaceCapture';
-import { selectConsistentProbeDescriptor, serializeFaceDescriptor } from '../lib/faceModels';
+import { serializeFaceDescriptor } from '../lib/faceModels';
+import { portalAction } from '../lib/dashboardRead';
 
-interface FaceRegistrationProps {
+interface Props {
   studentId: string;
-  onSuccess?: () => void;
-  onComplete?: () => void;
-  title?: string;
-  subtitle?: string;
-  className?: string;
+  studentName: string;
+  onClose: () => void;
 }
 
-export default function FaceRegistration({
-  studentId, onSuccess, onComplete,
-  title = 'Face Registration',
-  subtitle = 'Secure your account with face recognition',
-  className = 'min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6',
-}: FaceRegistrationProps) {
-  // Preserve the existing storage and registration contract. The browser
-  // never receives any increased privileges; database policies remain decisive.
-  async function saveFace({ samples, enrollmentPhoto }: CapturedFace, signal: AbortSignal) {
-    if (!studentId || !enrollmentPhoto) throw new Error('Registration is unavailable. Please contact staff.');
-    const selected = selectConsistentProbeDescriptor(samples);
-    const descriptor = serializeFaceDescriptor(selected.descriptor);
-    selected.descriptor.fill(0);
+export default function FaceRegistration({ studentId, studentName, onClose }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [consent, setConsent] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const modal = dialog.current!;
+    modal.showModal();
+    return () => modal.close();
+  }, []);
+
+  async function saveFace({ samples }: CapturedFace, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const descriptor = serializeFaceDescriptor(samples[0].descriptor);
+    setSaving(true);
     try {
-      signal.throwIfAborted();
-      const fileName = `${studentId}_${Date.now()}.jpg`;
-      const { error: uploadError } = await supabase.storage.from('faces')
-        .upload(fileName, enrollmentPhoto, { contentType: 'image/jpeg', upsert: true });
-      if (uploadError) throw new Error('Face photo could not be saved. Ask your branch staff to check registration access.');
-      // The existing URL format is retained; it does not make a private bucket public.
-      const { data: { publicUrl } } = supabase.storage.from('faces').getPublicUrl(fileName);
-      signal.throwIfAborted();
-      const { error: updateError } = await supabase.from('students')
-        .update({ photo_url: publicUrl }).eq('id', studentId).select('id').single();
-      if (updateError) throw new Error('Student registration could not be updated. Contact branch staff.');
-      signal.throwIfAborted();
-      const { error: descError } = await supabase.from('attendance_faces')
-        .upsert({ student_id: studentId, face_descriptor: descriptor, image_url: publicUrl },
-          { onConflict: 'student_id' }).select('student_id').single();
-      if (descError) throw new Error('Face registration could not be saved. Contact branch staff.');
+      await portalAction('recapture-face', { id: studentId, descriptor, consent }, signal);
+    } catch (error) {
+      setSaving(false);
+      throw error;
     } finally {
       descriptor.fill(0);
     }
   }
+
   return (
-    <div className={className}>
-      <motion.div initial={{opacity:0,scale:.96}} animate={{opacity:1,scale:1}}
-        className="max-w-md w-full bg-white rounded-3xl shadow-2xl p-6 sm:p-8 text-center">
-        <h2 className="text-2xl font-bold text-slate-900 mb-2">{title}</h2>
-        <p className="text-slate-500 mb-6">{subtitle}</p>
-        <p className="mb-4 text-xs text-slate-500">Your face template and registration photo are saved through the existing registration system. Proceed only with the student's informed consent and guardian permission where required.</p>
-        <FaceCapture key={studentId} mode="enroll" onCaptured={saveFace} onComplete={() => { onSuccess?.(); onComplete?.(); }} />
-      </motion.div>
-    </div>
+    <dialog ref={dialog} aria-labelledby="recapture-title"
+      onCancel={event => { event.preventDefault(); if (!saving) { onClose(); } }}
+      className="m-auto max-h-[92dvh] w-[94vw] max-w-md overflow-y-auto rounded-3xl bg-white p-6 shadow-xl backdrop:bg-slate-950/60">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 id="recapture-title" className="text-xl font-bold">Recapture Face</h2>
+        <button type="button" disabled={saving} aria-label="Close camera" onClick={onClose}><X /></button>
+      </div>
+      <p className="mb-4 text-sm">A clear scan will replace the face template for <strong>{studentName}</strong>. Attendance access requires review.</p>
+      <label className="mb-4 flex items-start gap-3 rounded-xl bg-slate-50 p-3 text-sm">
+        <input type="checkbox" checked={consent} disabled={saving} className="mt-1"
+          onChange={event => setConsent(event.target.checked)} />
+        I verified the student and obtained consent, including guardian permission where required.
+      </label>
+      {consent && <FaceCapture mode="signup" onCaptured={saveFace} onComplete={onClose} />}
+    </dialog>
   );
 }

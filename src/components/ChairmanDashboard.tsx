@@ -3,7 +3,7 @@ import { registrationRequest } from '../lib/registration';
 import DashboardLayout from './DashboardLayout';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { readDashboard, pausedAction, portalAction, openApplicationDocument } from '../lib/dashboardRead';
+import { readDashboard, portalAction, openApplicationDocument } from '../lib/dashboardRead';
 import { 
   LogOut, 
   Users, 
@@ -36,8 +36,7 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import { exportJsonToExcel, exportMultiSheetExcel } from '../utils/exportToExcel';
-// Biometric mutation is deliberately not mounted during read recovery.
-const FaceRegistration = (_props: any) => <p>Face enrollment is paused during data recovery.</p>;
+import FaceRegistration from './FaceRegistration';
 
 interface Student {
   id: string;
@@ -146,9 +145,7 @@ export default function ChairmanDashboard({ activeTab, students, onLogout, onCha
   const [notices, setNotices] = useState<Notice[]>([]);
   const [editingNotice, setEditingNotice] = useState<Notice | null>(null);
   const [branchesList, setBranchesList] = useState<Branch[]>([]);
-  const [isAddingBranch, setIsAddingBranch] = useState(false);
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
-  const [newBranchData, setNewBranchData] = useState({ name: '', latitude: '', longitude: '', radius: '100' });
   const [selectedApp, setSelectedApp] = useState<FeeApplication | null>(null);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
@@ -198,7 +195,6 @@ export default function ChairmanDashboard({ activeTab, students, onLogout, onCha
   const [creationError, setCreationError] = useState('');
   const [newNotice, setNewNotice] = useState({ title: '', content: '', branches: [] as string[] });
   const [isUpdating, setIsUpdating] = useState<string | null>(null);
-  const [isFixing, setIsFixing] = useState(false);
   const [approvalComment, setApprovalComment] = useState('');
   const [showApprovalModal, setShowApprovalModal] = useState(false);
   const [showRecapture, setShowRecapture] = useState(false);
@@ -228,11 +224,9 @@ export default function ChairmanDashboard({ activeTab, students, onLogout, onCha
 
   const fetchBranches = async () => { setRecoveryReload(v=>v+1); };
 
-  const handleAddBranch = async (e: React.FormEvent) => { e.preventDefault(); pausedAction(); };
 
   const handleUpdateBranch = async (e: React.FormEvent) => { e.preventDefault(); if(editingBranch)await savePortal('update-branch',{...editingBranch},()=>setEditingBranch(null)); };
 
-  const handleDeleteBranch = async (id: string, name: string) => { pausedAction(); };
 
   const [codeError, setCodeError] = useState('');
   const loadCode = async (action: 'current' | 'generate') => {
@@ -354,7 +348,6 @@ export default function ChairmanDashboard({ activeTab, students, onLogout, onCha
     return { studentsInBranch, inchargesInBranch };
   };
 
-  const fixLegacyUrls = async () => { pausedAction(); };
 
   const savePortal = async (action: string, data: Record<string, unknown>, after?: () => void) => {
     if (isUpdating) return;
@@ -875,15 +868,7 @@ export default function ChairmanDashboard({ activeTab, students, onLogout, onCha
               </button>
             )}
 
-            {activeTab === 'branches' && (
-              <button 
-                onClick={() => pausedAction()}
-                className="w-full sm:w-auto px-6 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 whitespace-nowrap text-sm"
-              >
-                <School className="w-4 h-4" />
-                <span>Add New Branch</span>
-              </button>
-            )}
+
           </div>
 
           {/* Total Results Bar */}
@@ -1413,13 +1398,6 @@ export default function ChairmanDashboard({ activeTab, students, onLogout, onCha
                                 title="Edit Branch Geofence"
                               >
                                 <Settings className="w-5 h-5" />
-                              </button>
-                              <button 
-                                onClick={() => handleDeleteBranch(branch.id, branch.name)}
-                                className="p-2 text-slate-400 hover:text-red-600 transition-colors"
-                                title="Delete Branch"
-                              >
-                                <Trash2 className="w-5 h-5" />
                               </button>
                             </div>
                           </td>
@@ -2428,7 +2406,7 @@ export default function ChairmanDashboard({ activeTab, students, onLogout, onCha
                     </h3>
                     <button
                       type="button"
-                      onClick={() => pausedAction()}
+                      onClick={() => setShowRecapture(true)}
                       className="flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200 transition-all text-xs font-bold"
                     >
                       <Camera className="w-4 h-4" />
@@ -2943,38 +2921,14 @@ export default function ChairmanDashboard({ activeTab, students, onLogout, onCha
         )}
       </AnimatePresence>
 
-      {/* Face Recapture Modal */}
-      <AnimatePresence>
-        {showRecapture && editingStudent && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowRecapture(false)}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-            />
-            <div className="relative w-full max-w-md">
-              <button 
-                onClick={() => setShowRecapture(false)}
-                className="absolute -top-12 right-0 p-2 text-white hover:text-slate-200 transition-colors z-10"
-              >
-                <CloseIcon className="w-8 h-8" />
-              </button>
-              <FaceRegistration 
-                studentId={editingStudent.id}
-                onSuccess={() => {
-                  setShowRecapture(false);
-                  fetchStudents(); // Refresh data to get new photo_url
-                }}
-                title="Recapture Face"
-                subtitle="Update student's biometric data"
-                className="bg-transparent p-0 flex items-center justify-center"
-              />
-            </div>
-          </div>
-        )}
-      </AnimatePresence>
+      {showRecapture && editingStudent && (
+        <FaceRegistration
+          studentId={editingStudent.id}
+          studentName={editingStudent.full_name}
+          onClose={() => setShowRecapture(false)}
+        />
+      )}
+
 
       {/* Logout Confirmation Modal */}
       <AnimatePresence>
@@ -3013,99 +2967,6 @@ export default function ChairmanDashboard({ activeTab, students, onLogout, onCha
                   Logout
                 </button>
               </div>
-            </motion.div>
-          </div>
-        )}
-
-        {isAddingBranch && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsAddingBranch(false)}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-            />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl p-8 max-h-[90vh] overflow-y-auto"
-            >
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="text-xl font-bold text-slate-900">Add New Branch</h3>
-                <button onClick={() => setIsAddingBranch(false)} className="text-slate-400 hover:text-slate-600">
-                  <CloseIcon className="w-6 h-6" />
-                </button>
-              </div>
-              
-              <form onSubmit={handleAddBranch} className="space-y-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-400 uppercase">Branch Name</label>
-                  <input 
-                    type="text" 
-                    required
-                    autoFocus
-                    placeholder="e.g. Miyapur"
-                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all"
-                    value={newBranchData.name}
-                    onChange={(e) => setNewBranchData({...newBranchData, name: e.target.value})}
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-400 uppercase">Latitude</label>
-                    <input 
-                      type="number" 
-                      step="any"
-                      placeholder="17.1234" required min="-90" max="90"
-                      className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-mono"
-                      value={newBranchData.latitude}
-                      onChange={(e) => setNewBranchData({...newBranchData, latitude: e.target.value})}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-400 uppercase">Longitude</label>
-                    <input 
-                      type="number" 
-                      step="any"
-                      placeholder="78.5678" required min="-180" max="180"
-                      className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-mono"
-                      value={newBranchData.longitude}
-                      onChange={(e) => setNewBranchData({...newBranchData, longitude: e.target.value})}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-400 uppercase">Radius (meters)</label>
-                  <input 
-                    type="number" 
-                    placeholder="100"
-                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all font-mono"
-                    value={newBranchData.radius}
-                    onChange={(e) => setNewBranchData({...newBranchData, radius: e.target.value})}
-                  />
-                </div>
-                
-                <div className="flex gap-3 pt-2">
-                  <button 
-                    type="button"
-                    onClick={() => setIsAddingBranch(false)}
-                    className="flex-1 py-3 border border-slate-200 text-slate-600 font-bold rounded-xl hover:bg-slate-50 transition-all"
-                  >
-                    Cancel
-                  </button>
-                  <button 
-                    type="submit"
-                    disabled={isUpdating === 'adding-branch'}
-                    className="flex-1 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 disabled:opacity-60"
-                  >
-                    {isUpdating === 'adding-branch' ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Add Branch'}
-                  </button>
-                </div>
-              </form>
             </motion.div>
           </div>
         )}

@@ -92,3 +92,21 @@ assert.equal(result.status,201);
 assert.equal(saved,true);
 assert.deepEqual(result.output,{success:true,ok:true,loginApproved:true});
 console.log('PASS: chairman-only staff creation, role and branch restrictions, staff identity binding.');
+
+const descriptor = Array(128).fill(0.12);
+const capture = (data:object) => request({headers:signed,body:{action:'recapture-face',data}});
+let recaptures = 0;
+globalThis.fetch = async (url:any,init:any) => {
+  recaptures++;
+  assert.match(String(url), /\/rpc\/pss_recapture_face$/);
+  const body = JSON.parse(init.body);
+  assert.equal(body.p_session_hash,createHash('sha256').update(mockToken).digest('hex'));
+  assert.deepEqual(body.p_operation,{action:'recapture-face',data:{id,descriptor,consent:true}});
+  return Response.json(recaptures === 1 ? {ok:false,code:'forbidden'} : {ok:true});
+};
+assert.equal((await capture({id,descriptor,consent:false})).status,400);
+assert.equal((await capture({id,descriptor:[1],consent:true})).status,400);
+assert.equal(recaptures,0);
+assert.equal((await capture({id,descriptor,consent:true,role:'chairman'})).status,403);
+assert.deepEqual(await capture({id,descriptor,consent:true}),{status:200,output:{success:true,ok:true}});
+console.log('PASS: recapture validates consent and template, forwards only allowed fields and honors database denial.');

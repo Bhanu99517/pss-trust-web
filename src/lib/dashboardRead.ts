@@ -22,10 +22,6 @@ export async function readDashboard(role: DashboardRole,signal?: AbortSignal): P
     throw new Error('Unexpected server response. Please sign in again.');
   return d;
 }
-export function pausedAction(): void {
-  alert('This operation requires separate Trust administrator authorization. Existing records are preserved.');
-}
-
 export async function portalAction(action: string, data: Record<string, unknown> = {}, signal?: AbortSignal): Promise<any> {
   const response = await fetch('/api/dashboard', {method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
     headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({action,data}),signal});

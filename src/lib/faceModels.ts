@@ -888,8 +888,24 @@ export function scanFaceFrameWithDescriptor(
   });
 }
 
+// Enrollment needs a clear image, not the attendance challenge's eye and yaw thresholds.
+export function signupFrameReady(scan: FaceScanResult): boolean {
+  return scan.faces.length === 1 && !!scan.captureQuality &&
+    scan.assessment.code === 'ready' && !!scan.assessment.metrics;
+}
+
+export function scanSignupFrame(frame: CapturedFaceFrame, report: (scan: FaceScanResult) => void) {
+  return withInferenceLock(frame, async faceapi => {
+    const aligned = await scanAligned(faceapi, frame);
+    report(aligned.scan);
+    if (!signupFrameReady(aligned.scan)) return null;
+    return descriptorFromAligned(faceapi, frame, aligned, true);
+  });
+}
+
 async function descriptorFromAligned(
   faceapi: FaceApi, frame: CapturedFaceFrame, { scan, landmarks }: AlignedObservation,
+  signup = false,
 ): Promise<FaceDescriptorResult> {
   if (scan.faces.length === 0) {
     throw new FaceModelError('no-face', 'No face was detected.');
@@ -904,7 +920,7 @@ async function descriptorFromAligned(
     throw new FaceModelError('capture-quality', scan.assessment.message);
   }
 
-  if (!landmarks || !isFrontal(scan.assessment.metrics)) {
+  if (!landmarks || (!signup && !isFrontal(scan.assessment.metrics))) {
     throw new FaceModelError(
       'capture-quality',
       'Look straight at the camera with both eyes naturally open.',
@@ -917,7 +933,9 @@ async function descriptorFromAligned(
     // Derive the dlib-aligned region from the SAME detection & landmarks
     // that passed capture assessment; never pick a different "best face".
     // This matches the original library's descriptor alignment pipeline.
-    const alignedBox = landmarks.align(null, { useDlibAlignment: true });
+    const region = landmarks.align(null, { useDlibAlignment: true });
+    // Padding around a fully visible face can extend beyond a portrait camera frame.
+    const alignedBox = signup ? region.clipAtImageBorders(frame.width, frame.height) : region;
     if (![alignedBox.x, alignedBox.y, alignedBox.width, alignedBox.height].every(Number.isFinite) ||
         alignedBox.width < 48 || alignedBox.height < 48 ||
         alignedBox.x < 0 || alignedBox.y < 0 ||

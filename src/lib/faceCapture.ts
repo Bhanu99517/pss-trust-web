@@ -5,7 +5,7 @@ import { resetEyeMesh } from './eyeMesh.ts';
 import { PAD_OBSERVE, makePadInput, observePresentation, type PadObservation } from './facePad.ts';
 import {
   captureVideoFrame, clearCapturedFrame, scanFaceFrameWithDescriptor,
-  isFrontal, faceDescriptorDistance, isValidFaceDescriptor, selectConsistentProbeDescriptor,
+  scanSignupFrame, signupFrameReady, faceDescriptorDistance, isValidFaceDescriptor, selectConsistentProbeDescriptor,
   scanBlinkFrame, extractSingleFaceDescriptor, type CapturedFaceFrame,
   DEFAULT_PROBE_CONSISTENCY_THRESHOLD, FaceModelError, type FaceDescriptorResult, type FaceScanResult,
 } from './faceModels.ts';
@@ -54,6 +54,7 @@ export class FaceContinuityGuard {
 
 function waitForFreshFrame(
   video: HTMLVideoElement, after: number, signal: AbortSignal,
+  singleFrame = false,
 ): Promise<number> {
   return new Promise((resolve, reject) => {
     let videoId: number | null = null;
@@ -85,7 +86,9 @@ function waitForFreshFrame(
     };
     function schedule() {
       if (settled) return;
-      if (typeof video.requestVideoFrameCallback === 'function') {
+      // A single enrollment snapshot can use the already decoded preview.
+      // Attendance still needs timestamps from successive decoded frames.
+      if (!singleFrame && typeof video.requestVideoFrameCallback === 'function') {
         videoId = video.requestVideoFrameCallback((_now, metadata) => {
           videoId = null;
           check(metadata.mediaTime * 1000);
@@ -108,33 +111,44 @@ export async function captureSignupFace(
   video: HTMLVideoElement, signal: AbortSignal, onProgress: (value: FaceCaptureProgress) => void,
 ) {
   const deadline = performance.now() + 45_000;
+  const canvas = document.createElement('canvas');
   let mediaTimeMs = -1;
+  let guidance = 'Keep your face inside the circle.';
+  const report = (ready: boolean, quality: string) => onProgress({
+    stage: 'sampling', steps: 0, totalSteps: 0, samples: 0,
+    qualityReady: ready, detectorScore: null, quality,
+    message: ready ? 'Capturing face...' : 'Look straight at the camera.',
+  });
   while (performance.now() < deadline) {
-    mediaTimeMs = await waitForFreshFrame(video, mediaTimeMs, signal);
+    mediaTimeMs = await waitForFreshFrame(video, mediaTimeMs, signal, true);
     signal.throwIfAborted();
-    const frame = captureVideoFrame(video, { mediaTimeMs, maxDimension: 640 });
+    let frame: CapturedFaceFrame | null = null;
     try {
-      const { observation } = await scanFaceFrameWithDescriptor(frame, scan => {
+      frame = captureVideoFrame(video, { canvas, mediaTimeMs, maxDimension: 640 });
+      const observation = await scanSignupFrame(frame, scan => {
         signal.throwIfAborted();
-        const { code, metrics, message } = scan.assessment;
-        const ready = scan.faces.length === 1 && !!scan.captureQuality && code === 'ready' && isFrontal(metrics);
-        onProgress({
-          stage: 'sampling', steps: 0, totalSteps: 0, samples: 0,
-          qualityReady: ready, detectorScore: metrics?.detectorConfidence ?? null,
-          quality: code === 'ready' && !ready ? 'Look straight at the camera in good light.' : message,
-          message: ready ? 'Capturing face...' : 'Keep your face inside the circle.',
-        });
-        return ready;
+        const ready = signupFrameReady(scan);
+        guidance = scan.captureQuality || scan.assessment.code !== 'ready'
+          ? scan.assessment.message : 'Move into better lighting.';
+        report(ready, guidance);
       });
       if (observation) {
         if (signal.aborted) { observation.descriptor.fill(0); signal.throwIfAborted(); }
         return { samples: [observation], enrollmentPhoto: null };
       }
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof FaceModelError) ||
+          !['camera-not-ready', 'inference-busy', 'capture-quality', 'quality-unavailable'].includes(error.code)) {
+        throw error;
+      }
+      guidance = error.message;
+      report(false, guidance);
     } finally {
       clearCapturedFrame(frame);
     }
   }
-  throw new Error('No clear face detected. Check the lighting and try again.');
+  throw new Error('Capture timed out. ' + guidance);
 }
 
 function progress(state: LivenessProgress, scan: FaceScanResult, samples: number): FaceCaptureProgress {

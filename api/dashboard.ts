@@ -6,7 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 const ORIGIN = 'https://pss-trust.vercel.app';
 const PROJECT = originalProject;
 const URL = `https://${PROJECT}.supabase.co`;
-const MUTATIONS = new Set(['student-profile','submit-application','update-student','suspend-student','application-status','add-notice','update-notice','archive-notice','update-branch','application-document','approve-student-login','approve-staff-login']);
+const MUTATIONS = new Set(['student-profile','submit-application','update-student','suspend-student','application-status','add-notice','update-notice','archive-notice','update-branch','application-document','approve-student-login','approve-staff-login','recapture-face']);
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 function sessionHash(req: VercelRequest): string | null {
@@ -69,9 +69,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       const {document,document_path,...fields}=input;
       operation={action:body.action,data:{...fields,document_path:'documents/'+uploadedPath}};
     } else if(Buffer.byteLength(JSON.stringify(body))>60000) return fail(400,'bad-request','Invalid request size.');
+    if (body.action === 'recapture-face') {
+      const {id, descriptor, consent} = body.data as Record<string,unknown>;
+      if (typeof id !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id) ||
+          consent !== true || !Array.isArray(descriptor) || descriptor.length !== 128 ||
+          !descriptor.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100) ||
+          Math.hypot(...descriptor) <= 1e-6) return fail(400,'bad-request','Check the student and capture a clear face.');
+      operation = {action:body.action, data:{id,descriptor,consent}};
+    }
     // Resolve role and branch access from the session before any admin operations.
     const query=isRead || createIncharge ? db.rpc('pss_dashboard_recovery',{p_session_hash:hash,p_action:createIncharge ? 'dashboard' : body.action})
-      : db.rpc('pss_portal_action',{p_session_hash:hash,p_operation:operation});
+      : db.rpc(body.action === 'recapture-face' ? 'pss_recapture_face' : 'pss_portal_action',
+          {p_session_hash:hash,p_operation:operation});
     const {data,error}=await query.abortSignal(AbortSignal.timeout(12000));
     if (error) console.error('PSS dashboard RPC', {action:body.action, code:error.code});
     if (error?.code === 'PGRST202' || error?.code === '42883') return fail(503,'database-setup','Dashboard functions are missing in the connected database. Contact PSS Trust staff.');

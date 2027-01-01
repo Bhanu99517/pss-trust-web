@@ -2,7 +2,7 @@ import type { InchargeSection } from '../lib/dashboardRoutes';
 import DashboardLayout from './DashboardLayout';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { readDashboard, pausedAction, portalAction, openApplicationDocument } from '../lib/dashboardRead';
+import { readDashboard, portalAction, openApplicationDocument } from '../lib/dashboardRead';
 import { 
   LogOut, 
   Users, 
@@ -33,8 +33,7 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import { exportJsonToExcel, exportMultiSheetExcel } from '../utils/exportToExcel';
-// Biometric mutation is deliberately not mounted during read recovery.
-const FaceRegistration = (_props: any) => <p>Face enrollment is paused during data recovery.</p>;
+import FaceRegistration from './FaceRegistration';
 
 interface Student {
   id: string;
@@ -1611,7 +1610,7 @@ export default function InchargeDashboard({ activeTab, onLogout, onChangePasswor
                     </h3>
                     <button
                       type="button"
-                      onClick={() => pausedAction()}
+                      onClick={() => setShowRecapture(true)}
                       className="flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200 transition-all text-xs font-bold"
                     >
                       <Camera className="w-4 h-4" />
@@ -2126,36 +2125,14 @@ export default function InchargeDashboard({ activeTab, onLogout, onChangePasswor
         )}
       </AnimatePresence>
 
-      {/* Face Recapture Modal */}
-      <AnimatePresence>
-        {showRecapture && editingStudent && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowRecapture(false)}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-            />
-            <div className="relative w-full max-w-md">
-              <button 
-                onClick={() => setShowRecapture(false)}
-                className="absolute -top-12 right-0 p-2 text-white/80 hover:text-white transition-colors"
-              >
-                <CloseIcon className="w-6 h-6" />
-              </button>
-              <FaceRegistration 
-                studentId={editingStudent.id}
-                onComplete={() => {
-                  setShowRecapture(false);
-                  fetchStudents(inchargeBranches);
-                  alert('Face recaptured successfully!');
-                }}
-              />
-            </div>
-          </div>
-        )}
-      </AnimatePresence>
+      {showRecapture && editingStudent && (
+        <FaceRegistration
+          studentId={editingStudent.id}
+          studentName={editingStudent.full_name}
+          onClose={() => setShowRecapture(false)}
+        />
+      )}
+
     </>
   );
 }
