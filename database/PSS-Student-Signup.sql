@@ -19,6 +19,8 @@ DECLARE
   prefix text;
   serial_no bigint;
   new_id text;
+  student_uuid uuid;
+  face public.attendance_faces%ROWTYPE;
 BEGIN
   IF act='branches' THEN
     RETURN jsonb_build_object('ok',true,'branches',(
@@ -50,7 +52,7 @@ BEGIN
     RETURN jsonb_build_object('ok',true,'nonce',token.nonce,'proof',token.proof,'expiresAt',token.expires_at);
   END IF;
 
-  IF act IS DISTINCT FROM 'register' OR p_operation->>'source' IS NULL
+  IF act IS NULL OR act NOT IN ('verify','register') OR p_operation->>'source' IS NULL
      OR jsonb_typeof(p_operation->'student') IS DISTINCT FROM 'object'
     THEN RETURN jsonb_build_object('ok',false,'reason','invalid'); END IF;
   IF NOT pss_face_private.take_rate('signup-network',(p_operation->>'source')::uuid,20,300)
@@ -77,6 +79,20 @@ BEGIN
       (s.father_mobile=st.father_mobile OR s.mother_mobile=st.mother_mobile)))
     THEN RETURN jsonb_build_object('ok',false,'reason','duplicate'); END IF;
 
+  -- Check the code again at final submission. Preview never creates a student.
+  IF act='verify' THEN
+    RETURN jsonb_build_object('ok',true,'verified',true);
+  END IF;
+  IF st.class_standard IS DISTINCT FROM '10th' OR p_operation ? 'descriptor' THEN
+    IF p_operation->'consent' IS DISTINCT FROM 'true'::jsonb
+       OR jsonb_typeof(p_operation->'descriptor') IS DISTINCT FROM 'array'
+       OR pss_face_private.parse_descriptor(p_operation->'descriptor') IS NULL THEN
+      RETURN jsonb_build_object('ok',false,'reason','face');
+    END IF;
+    face := jsonb_populate_record(NULL::public.attendance_faces,
+      jsonb_build_object('face_descriptor',p_operation->'descriptor'));
+  END IF;
+
   IF st.class_standard<>'10th' THEN
     prefix := st.year_of_joining::text||'-'||st.trust_branch||'-';
     SELECT coalesce(max(substring(s.trust_id FROM length(prefix)+1)::bigint),0)+1 INTO serial_no
@@ -95,8 +111,14 @@ BEGIN
     st.mobile_number,st.father_mobile,st.mother_mobile,st.email,st.address,st.trust_branch,st.father_occupation,
     st.mother_occupation,st."cast",st.class_standard,st.ssc_school,st.ssc_board,st.ssc_year,st.ssc_percentage,
     st.course_type,st.college_name,st.branch,st.year_of_joining,st.pin_number,st.diploma_percentage,st.btech_college,
-    st.btech_year,st.btech_branch,st.btech_pin,st.university_name);
-  RETURN jsonb_build_object('ok',true,'trustId',new_id);
+    st.btech_year,st.btech_branch,st.btech_pin,st.university_name)
+  RETURNING id INTO student_uuid;
+  -- Only attach to this new student. Leave attendance approval to the existing review process.
+  IF face.face_descriptor IS NOT NULL THEN
+    INSERT INTO public.attendance_faces(student_id,face_descriptor)
+    VALUES (student_uuid,face.face_descriptor);
+  END IF;
+  RETURN jsonb_build_object('ok',true,'trustId',new_id,'faceSaved',face.face_descriptor IS NOT NULL);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.pss_student_signup(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;

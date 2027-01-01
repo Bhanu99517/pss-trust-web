@@ -1,3 +1,5 @@
+import FaceCapture, { type CapturedFace } from './FaceCapture';
+import { selectConsistentProbeDescriptor, serializeFaceDescriptor } from '../lib/faceModels';
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, User, GraduationCap, Building2, Calendar, Hash, Percent, School, Phone, Mail, MapPin, CheckCircle2, AlertCircle, Loader2, Lock, Sparkles, Shield, Briefcase } from 'lucide-react';
@@ -11,11 +13,14 @@ interface SignupProps {
 type ClassStandard = '10th' | 'diploma' | 'intermediate' | 'b-tech' | 'degree';
 
 export default function StudentRegistration({ onBack }: SignupProps) {
-  const [step, setStep] = useState<'class_select' | 'form' | 'verification' | 'success'>('class_select');
+  const [step, setStep] = useState<'class_select' | 'form' | 'verification' | 'face' | 'success'>('class_select');
   const [priorQual, setPriorQual] = useState<'intermediate' | 'diploma'>('intermediate');
   const [branchError, setBranchError] = useState(false);
   const [reload, setReload] = useState(0);
   const [formError, setFormError] = useState('');
+  const [consent, setConsent] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [faceSaved, setFaceSaved] = useState(false);
   const [regCode, setRegCode] = useState('');
   const [isVerifyingCode, setIsVerifyingCode] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -169,19 +174,74 @@ export default function StudentRegistration({ onBack }: SignupProps) {
     setIsVerifyingCode(true);
     setCodeError(null);
     try {
-      const result = await registrationRequest({
-        action: 'register', code: regCode, formData: {...formData, universityName: priorQual}
+      await registrationRequest({
+        action: 'verify', code: regCode, formData: {...formData, universityName: priorQual},
       });
-      if (!isSchoolStudent && !result.trustId) throw new Error('Please contact your branch to confirm your Student ID.');
-      setRegisteredStudentTrustId(result.trustId);
-      setRegCode('');
-      setStep('success');
+      setConsent(false);
+      setStep('face');
     } catch (error) {
       setCodeError(error instanceof Error ? error.message : 'Could not confirm registration.');
     } finally {
       setIsVerifyingCode(false);
     }
   };
+
+  async function finishRegistration(descriptor?: number[]) {
+    setSaving(true);
+    setCodeError(null);
+    try {
+      const result = await registrationRequest({
+        action: 'register', code: regCode, formData: {...formData, universityName: priorQual},
+        descriptor, consent: Boolean(descriptor && consent),
+      });
+      setRegisteredStudentTrustId(result.trustId);
+      setFaceSaved(Boolean(descriptor));
+      setRegCode('');
+      setStep('success');
+    } finally {
+      descriptor?.fill(0);
+      setSaving(false);
+    }
+  }
+
+  async function saveCapture({ samples }: CapturedFace, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const selected = selectConsistentProbeDescriptor(samples);
+    try {
+      await finishRegistration(serializeFaceDescriptor(selected.descriptor));
+    } finally {
+      selected.descriptor.fill(0);
+    }
+  }
+
+  if (step === 'face') {
+    return (
+      <div className="min-h-screen bg-slate-50 px-4 py-8">
+        <section className="mx-auto max-w-md space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-lg">
+          <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Step 3 of 3 &middot; Code verified</p>
+          <h1 className="text-2xl font-bold text-slate-900">Face registration</h1>
+          <p className="text-sm text-slate-600">Use the student's front camera in good light. Follow the prompts until three clear samples are captured. Registration saves automatically.</p>
+          <label className="flex items-start gap-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
+            <input type="checkbox" className="mt-1 size-4 shrink-0" checked={consent} disabled={saving}
+              onChange={event => { setConsent(event.target.checked); setCodeError(null); }} />
+            I agree to PSS Trust saving a face template for attendance and have guardian permission where required. No camera photo is uploaded.
+          </label>
+          {consent && <FaceCapture mode="enroll" includePhoto={false} onCaptured={saveCapture} />}
+          {codeError && <p role="alert" className="text-sm text-red-700">{codeError}</p>}
+          {isSchoolStudent && !consent && (
+            <button type="button" disabled={saving} className="w-full rounded-xl bg-slate-900 p-3 font-bold text-white"
+              onClick={() => void finishRegistration().catch(error => setCodeError(error.message))}>
+              {saving ? 'Saving...' : 'Finish without face capture'}
+            </button>
+          )}
+          <button type="button" disabled={saving} className="text-sm font-semibold text-slate-600"
+            onClick={() => { setCodeError(null); setStep('verification'); }}>
+            Back to signup code
+          </button>
+        </section>
+      </div>
+    );
+  }
 
   if (step === 'class_select') {
     const classesList: { value: ClassStandard; label: string; desc: string }[] = [
@@ -262,8 +322,8 @@ export default function StudentRegistration({ onBack }: SignupProps) {
             <div className="w-16 h-16 bg-emerald-500/20 rounded-2xl flex items-center justify-center mb-6 mt-4">
               <Lock className="w-8 h-8 text-emerald-400" />
             </div>
-            <h2 className="text-2xl font-bold mb-2">Registration Code</h2>
-            <p className="text-slate-400">Please enter the 6-digit code provided by the Chairman to complete your registration.</p>
+            <h2 className="text-2xl font-bold mb-2">Step 2 of 3 &middot; Signup code</h2>
+            <p className="text-slate-400">Please enter the 6-digit code provided by the Chairman to continue to face registration.</p>
           </div>
 
           <form onSubmit={handleVerifyCode} className="p-6 sm:p-8 space-y-6">
@@ -299,7 +359,7 @@ export default function StudentRegistration({ onBack }: SignupProps) {
                 ) : (
                   <>
                     <CheckCircle2 className="w-5 h-5" />
-                    <span>Verify & Register</span>
+                    <span>Verify & Continue</span>
                   </>
                 )}
               </button>
@@ -342,8 +402,8 @@ export default function StudentRegistration({ onBack }: SignupProps) {
           <div className="border border-slate-100 rounded-2xl p-5 bg-slate-50/50 text-left text-xs space-y-3 text-slate-500">
             <div className="flex gap-2">
               <Shield className="w-4 h-4 text-slate-400 shrink-0" />
-              <p>{isSchoolStudent ? '10th Class registration is complete. Email and face registration are optional.' :
-                'Your student record has been saved. Contact your branch for portal access and face enrollment.'}</p>
+              <p>{faceSaved ? 'Your face template was saved. Contact your branch for attendance and portal access.' :
+                'Your 10th Class registration is complete without face capture.'}</p>
             </div>
             {registeredStudentTrustId && (
               <p className="font-semibold text-slate-700 text-center">Save your Student ID for attendance and future applications.</p>
@@ -382,7 +442,7 @@ export default function StudentRegistration({ onBack }: SignupProps) {
         >
           <div className="bg-slate-900 p-5 sm:p-8 text-white flex justify-between gap-2 items-center">
             <div>
-              <h1 className="text-2xl font-bold mb-2">Student Registration</h1>
+              <h1 className="text-2xl font-bold mb-2">Step 1 of 3 &middot; Student details</h1>
               <p className="text-slate-400 text-sm">Please fill your details. Grade level <strong>{classLabel}</strong></p>
             </div>
             <div className="bg-emerald-500 px-2 sm:px-4 py-2 rounded-xl text-xs font-black uppercase text-emerald-950">
@@ -1248,7 +1308,7 @@ export default function StudentRegistration({ onBack }: SignupProps) {
               className="w-full py-4 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-all flex items-center justify-center gap-2 text-base"
               id="submit-register-btn"
             >
-              <span>Register & Continue to Verification</span>
+              <span>Continue to signup code</span>
             </button>
           </form>
         </motion.div>

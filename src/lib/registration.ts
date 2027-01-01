@@ -1,12 +1,15 @@
 type CodeResult = { code: string | null; expiresAt: string | null };
-type Registration = { action: 'register'; code: string; formData: Record<string, unknown> };
+type Details = { code: string; formData: Record<string, unknown> };
+type Verify = Details & { action: 'verify' };
+type Registration = Details & { action: 'register'; descriptor?: number[]; consent?: boolean };
 type Branches = { action: 'branches' };
 type Chairman = { action: 'current' | 'generate' };
 
 export function registrationRequest(input: Branches): Promise<{ branches: string[] }>;
 export function registrationRequest(input: Chairman): Promise<CodeResult>;
+export function registrationRequest(input: Verify): Promise<{ verified: true }>;
 export function registrationRequest(input: Registration): Promise<{ trustId: string | null }>;
-export async function registrationRequest(input: Branches | Chairman | Registration) {
+export async function registrationRequest(input: Branches | Chairman | Registration | Verify) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 25000);
   try {

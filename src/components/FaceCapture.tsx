@@ -13,6 +13,7 @@ export interface CapturedFace {
 
 interface Props {
   mode: 'enroll' | 'verify';
+  includePhoto?: boolean;
   onCaptured: (result: CapturedFace, signal: AbortSignal) => Promise<void>;
   onComplete?: () => void;
   // A server-issued attendance challenge starts immediately after the geofence check.
@@ -38,7 +39,7 @@ function cameraMessage(error: unknown) {
 }
 
 /** Shared camera UI for the two existing pages. No new page or data route. */
-export default function FaceCapture({ mode, onCaptured, onComplete, challenges, onScanStart, onStopped }: Props) {
+export default function FaceCapture({ mode, includePhoto = true, onCaptured, onComplete, challenges, onScanStart, onStopped }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const attemptRef = useRef<AbortController | null>(null);
@@ -105,11 +106,10 @@ export default function FaceCapture({ mode, onCaptured, onComplete, challenges, 
         if (current()) setPhase('loading');
         return video;
       };
-      // The geofence has already passed for attendance. Bring up the preview
-      // while any remaining weights load. Enrollment keeps its original order.
-      const video = mode === 'verify' && challenges
-        ? (await Promise.all([openCamera(), loadFaceModels(), loadEyeMesh()]))[0]
-        : await loadFaceModels().then(() => current() ? openCamera() : undefined);
+      // Request the camera during the button gesture, while the models load.
+      const [video] = await Promise.all([
+        openCamera(), loadFaceModels(), mode === 'verify' && challenges ? loadEyeMesh() : undefined,
+      ]);
       signal.throwIfAborted();
       if (!video || !current()) return;
       setPhase('capture');
@@ -117,7 +117,7 @@ export default function FaceCapture({ mode, onCaptured, onComplete, challenges, 
       result = await runFaceCapture(video, signal, value => {
         if (!current()) return;
         setProgress(value);
-      }, mode === 'enroll', challenges);
+      }, mode === 'enroll' && includePhoto, challenges);
       signal.throwIfAborted();
       if (current()) setPad(result.pad ?? null);
       endCamera();
@@ -206,7 +206,7 @@ export default function FaceCapture({ mode, onCaptured, onComplete, challenges, 
         {scanning && (
           <div aria-hidden="true" className={`pointer-events-none absolute left-[26%] right-[26%] top-[10%] bottom-[10%] rounded-[48%] border-2 transition-colors ${progress?.qualityReady ? 'border-emerald-400' : 'border-amber-300'}`} />
         )}
-        {!scanning && (
+        {!scanning && phase !== 'loading' && (
           <div className="absolute inset-0 grid place-items-center bg-slate-900/90">
             {phase === 'done' ? <CheckCircle2 className="h-14 w-14 text-emerald-400" /> :
               busy ? <Loader2 className="h-10 w-10 animate-spin text-white" /> :

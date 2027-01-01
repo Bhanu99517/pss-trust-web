@@ -98,7 +98,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!record(body) || Buffer.byteLength(JSON.stringify(body))>16384) return fail(400,'Invalid request.');
   const {action} = body;
   const admin = action === 'generate' || action === 'current';
-  if (!admin && action !== 'register' && action !== 'branches') return fail(400,'Unknown action.');
+  if (!admin && action !== 'register' && action !== 'verify' && action !== 'branches') return fail(400,'Unknown action.');
   const hash = admin ? sessionHash(req) : null;
   if (admin && !hash) return fail(401,'Please sign in as Chairman.');
   const key = serviceKey(), secret = encodedSetting('PSS_AUTH_OTP_SECRET');
@@ -114,11 +114,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const nonce = randomUUID();
     operation.nonce = nonce;
     operation.proof = mac('proof',digits(nonce));
-  } else if (action === 'register') {
+  } else if (action === 'register' || action === 'verify') {
     if (typeof body.code!=='string' || !/^\d{6}$/.test(body.code)) return fail(400,'Enter the six-digit registration code.');
     if (!record(body.formData)) return fail(400,'Missing student details.');
     try { operation.student = studentFields(body.formData); }
     catch { return fail(400,'Go back and check your student details, contact numbers, dates and marks.'); }
+    if (action === 'register' && (body.descriptor !== undefined || body.formData.classStandard !== '10th')) {
+      const face = body.descriptor;
+      if (body.consent !== true || !Array.isArray(face) || face.length !== 128 ||
+          !face.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100) ||
+          Math.hypot(...face) <= 1e-6) return fail(400,'Please complete face capture again.');
+      operation.descriptor = face;
+      operation.consent = true;
+    }
     const ip = String(req.headers['x-vercel-forwarded-for'] ?? req.headers['x-forwarded-for'] ?? 'unknown').split(',')[0].trim();
     operation.source = mac('network',new Date().toISOString().slice(0,10)+':'+ip).slice(0,32);
     operation.proof = mac('proof',body.code);
@@ -137,12 +145,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         case 'code': return fail(400,'Invalid or expired registration code. Ask the Chairman for the current code.');
         case 'branch': return fail(400,'Go back and choose an available Trust branch.');
         case 'duplicate': return fail(409,'These details may already be registered. Please contact your branch.');
+        case 'face': return fail(400,'Please complete face capture again.');
         default: return unavailable();
       }
     }
     if (action === 'branches' && Array.isArray(data.branches))
       return res.status(200).json({success:true,branches:data.branches});
-    if (action === 'register' && (typeof data.trustId==='string' || data.trustId===null))
+    if (action === 'verify' && data.verified === true)
+      return res.status(200).json({success:true,verified:true});
+    if (action === 'register' && (!operation.descriptor || data.faceSaved === true) &&
+        (typeof data.trustId==='string' || data.trustId===null))
       return res.status(200).json({success:true,trustId:data.trustId});
     if (admin) {
       if (action==='current' && data.nonce===null) return res.status(200).json({success:true,code:null,expiresAt:null});

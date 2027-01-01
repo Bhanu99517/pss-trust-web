@@ -19,9 +19,11 @@ globalThis.fetch = async (url,init) => {
   last = op;
   const json = (body:unknown) => new Response(JSON.stringify(body),{headers:{'content-type':'application/json'}});
   if (op.action === 'branches') return json({ok:true,branches:['ABC'],private:'omit'});
-  if (op.action === 'register') {
+  if (op.action === 'verify' || op.action === 'register') {
     assert.equal(p_session_hash,null);
-    return json(op.proof===current.proof ? {ok:true,trustId:null} : {ok:false,reason:'code'});
+    if (op.proof !== current.proof) return json({ok:false,reason:'code'});
+    if (op.action === 'verify') return json({ok:true,verified:true});
+    return json({ok:true,trustId:null,faceSaved:Boolean(op.descriptor)});
   }
   assert.equal(p_session_hash,hash);
   if (op.action === 'generate') current = {ok:true,nonce:op.nonce,proof:op.proof,expiresAt:new Date(Date.now()+3600000).toISOString()};
@@ -55,6 +57,25 @@ const formData = {
 };
 await request({action:'register',code:'000000',formData},400);
 const valid={action:'register',code:generated.code,formData};
+await request({...valid,action:'verify',code:'000000'},400);
+assert.deepEqual(await request({...valid,action:'verify'},200),{success:true,verified:true});
+assert.equal(last.action,'verify');
+assert.equal(last.descriptor,undefined);
+const descriptor=Array.from({length:128},(_,i)=>i%2 ? 0.1 : -0.1);
+const enrollment={...valid,descriptor,consent:true};
+await request({...enrollment,consent:false},400);
+await request({...enrollment,descriptor:[1]},400);
+await request({...enrollment,descriptor:Array(128).fill(0)},400);
+await request({...enrollment,code:'000000'},400);
+assert.deepEqual(await request(enrollment,200),{success:true,trustId:null});
+assert.deepEqual(last.descriptor,descriptor);
+assert.equal(last.consent,true);
+const diploma = {...formData,classStandard:'diploma',email:'student@example.org',mobileNumber:'9876543210',
+  yearOfJoining:'2024',sscYear:'2023',sscPercentage:'85',collegeName:'Example College',branch:'Civil',
+  pinNumber:'12345',diplomaPercentage:'82',btechYear:'1st'};
+await request({...valid,action:'verify',formData:diploma},200);
+await request({...valid,formData:diploma},400);
+await request({...enrollment,formData:diploma},200);
 await request(valid,200);
 assert.equal(last.student.email,null);
 assert.equal(last.student.mobile_number,null);
