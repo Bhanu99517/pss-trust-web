@@ -53,3 +53,33 @@ process.env.SUPABASE_SECRET_KEY=' sb_secret_mock_key\n';
 reply={ok:false,code:'staff-binding'};
 r=await request({headers:signed,body:{action:expectedAction,data:{verified:true}}});assert.equal(r.status,409);
 console.log('PASS: dashboard requires a server key and honors staff binding conflicts.');
+
+expectedAction='dashboard';
+const input={email:'Staff@example.org',fullName:'Test User',password:'Test-Password-123',role:'branch_incharge',branches:['BHEL']};
+const createStaff=(fields={})=>request({headers:signed,body:{action:'create-incharge',data:{...input,...fields}}});
+reply={ok:true,role:'super_incharge',branchNames:['BHEL']};
+assert.equal((await createStaff()).status,403);
+reply={...reply,role:'chairman',incharges:[]};
+assert.equal((await createStaff({role:'chairman'})).status,400);
+assert.equal((await createStaff({branches:['Other']})).status,400);
+assert.equal((await createStaff({branches:[]})).status,400);
+const rpc=globalThis.fetch;
+const id='d754d4c6-77df-4961-965d-84b88c297634';
+let saved=false;
+globalThis.fetch=async(url:any,init:any)=>{
+  if(String(url).includes('/rpc/')) return rpc(url,init);
+  const payload=JSON.parse(init.body);
+  if(String(url).endsWith('/auth/v1/admin/users')){
+    assert.deepEqual(payload,{email:'staff@example.org',password:input.password,email_confirm:true});
+    return Response.json({id,email:payload.email});
+  }
+  assert.match(String(url),/\/rest\/v1\/incharges$/);
+  assert.deepEqual(payload,{id,email:'staff@example.org',full_name:input.fullName,role:input.role,branch:'BHEL'});
+  saved=true;
+  return new Response(null,{status:201});
+};
+const result=await createStaff();
+assert.equal(result.status,201);
+assert.equal(saved,true);
+assert.deepEqual(result.output,{success:true,ok:true});
+console.log('PASS: chairman-only staff creation, role and branch restrictions, staff identity binding.');

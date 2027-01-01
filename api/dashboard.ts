@@ -37,7 +37,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   if (!record(body) || typeof body.action!=='string' || Buffer.byteLength(JSON.stringify(body))>2900000)
     return fail(400,'bad-request','Invalid request.');
   const isRead=['dashboard','student-applications'].includes(body.action);
-  if (isRead ? Object.keys(body).length!==1 : !MUTATIONS.has(body.action) || Object.keys(body).length!==2 || !record(body.data))
+  const createIncharge = body.action === 'create-incharge';
+  if (isRead ? Object.keys(body).length!==1 : (!createIncharge && !MUTATIONS.has(body.action)) || Object.keys(body).length!==2 || !record(body.data))
     return fail(400,'bad-request','Invalid request.');
   const hash=sessionHash(req);
   if (!hash) return fail(401,'not-authenticated','Sign in again to access your account.');
@@ -68,7 +69,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       const {document,document_path,...fields}=input;
       operation={action:body.action,data:{...fields,document_path:'documents/'+uploadedPath}};
     } else if(Buffer.byteLength(JSON.stringify(body))>60000) return fail(400,'bad-request','Invalid request size.');
-    const query=isRead ? db.rpc('pss_dashboard_recovery',{p_session_hash:hash,p_action:body.action})
+    // Resolve role and branch access from the session before any admin operations.
+    const query=isRead || createIncharge ? db.rpc('pss_dashboard_recovery',{p_session_hash:hash,p_action:createIncharge ? 'dashboard' : body.action})
       : db.rpc('pss_portal_action',{p_session_hash:hash,p_operation:operation});
     const {data,error}=await query.abortSignal(AbortSignal.timeout(12000));
     if (error) console.error('PSS dashboard RPC', {action:body.action, code:error.code});
@@ -86,6 +88,45 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       if(data.code==='conflict') return fail(409,'conflict','This record was already changed. Refresh and try again.');
       if(data.code==='too-many-records') return fail(503,'too-many-records','Too many records for the recovery view. Ask staff to enable pagination.');
       return fail(503,'unavailable','Database access is temporarily unavailable.');
+    }
+    if (createIncharge) {
+      if (data.role !== 'chairman' || !Array.isArray(data.branchNames))
+        return fail(403,'forbidden','Only the Chairman can add incharges.');
+      const {email: address, fullName, password, role, branches} = body.data as Record<string,unknown>;
+      const email = typeof address === 'string' ? address.trim().toLowerCase() : '';
+      if (typeof fullName !== 'string' || !fullName.trim() || fullName.length > 150 ||
+          email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
+          (role !== 'branch_incharge' && role !== 'super_incharge'))
+        return fail(400,'bad-request','Check the name, email and incharge role.');
+      if (typeof password !== 'string' || password.length < 10 || Buffer.byteLength(password) > 72)
+        return fail(400,'bad-request','Use at least 10 characters and at most 72 bytes for the password.');
+      const allowed = new Set(data.branchNames);
+      if (!Array.isArray(branches) || !branches.length || new Set(branches).size !== branches.length ||
+          (role === 'branch_incharge' && branches.length !== 1) ||
+          branches.some(name => typeof name !== 'string' || !name.trim() || name.includes(',') || !allowed.has(name)))
+        return fail(400,'bad-request','Select valid branches for this role.');
+      const duplicate = () => fail(409,'conflict','An account already uses this email. Existing accounts were left unchanged.');
+      if (Array.isArray(data.incharges) && data.incharges.some(person => person.email?.trim().toLowerCase() === email))
+        return duplicate();
+      const {data: created, error: authError} = await db.auth.admin.createUser({email,password,email_confirm:true});
+      if (authError?.code === 'email_exists' || authError?.code === 'user_already_exists') return duplicate();
+      if (authError?.code === 'weak_password') return fail(400,'bad-request','Choose a stronger password.');
+      if (authError || !created.user) return fail(503,'unavailable','Could not create the staff login.');
+      // Login grants are issued separately by the Chairman via approve-staff-login.
+      const id = created.user.id;
+      const {error: insertError, status} = await db.from('incharges').insert({
+        id, email, full_name: fullName.trim(), role, branch: branches.join(', '),
+      });
+      if (insertError) {
+        // An interrupted response may have committed. Only roll back a definite rejection.
+        if (status >= 400 && status < 500 && insertError.code !== '23505') {
+          const rollback = await db.auth.admin.deleteUser(id);
+          if (!rollback.error) return fail(503,'unavailable','Staff record could not be saved. The new login was removed.');
+        }
+        return fail(503,'unavailable','Login created but staff record unconfirmed. Refresh and check the account before retrying.');
+      }
+      res.status(201).json({success:true,ok:true});
+      return;
     }
     if (body.action==='application-document') {
       if(typeof data.document!=='string') return fail(404,'bad-request','No supporting document is attached.');

@@ -192,7 +192,9 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [showAddIncharge, setShowAddIncharge] = useState(false);
   const [showAddNotice, setShowAddNotice] = useState(false);
-  const [newIncharge, setNewIncharge] = useState({ email: '', fullName: '', branches: [] as string[], role: 'branch_incharge', password: '' });
+  const emptyIncharge = { email: '', fullName: '', branches: [] as string[], role: 'branch_incharge', password: '' };
+  const [newIncharge, setNewIncharge] = useState(emptyIncharge);
+  const [creationError, setCreationError] = useState('');
   const [newNotice, setNewNotice] = useState({ title: '', content: '', branches: [] as string[] });
   const [isUpdating, setIsUpdating] = useState<string | null>(null);
   const [isFixing, setIsFixing] = useState(false);
@@ -259,7 +261,31 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
 
   const fetchIncharges = async () => { setRecoveryReload(v=>v+1); };
 
-  const handleAddIncharge = async (e: React.FormEvent) => { e.preventDefault(); pausedAction(); };
+  const closeInchargeForm = () => {
+    if (isUpdating === 'adding-incharge') { return; }
+    setShowAddIncharge(false);
+    setNewIncharge(emptyIncharge);
+    setCreationError('');
+  };
+
+  const handleAddIncharge = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isUpdating || !newIncharge.branches.length) { return; }
+    setIsUpdating('adding-incharge');
+    setCreationError('');
+    try {
+      await portalAction('create-incharge', newIncharge);
+      setNewIncharge(emptyIncharge);
+      setShowAddIncharge(false);
+      setSearchTerm('');
+      setBranchFilter('All');
+      setRecoveryReload(value => value + 1);
+    } catch (error) {
+      setCreationError(error instanceof Error ? error.message : 'Could not create the account.');
+    } finally {
+      setIsUpdating(null);
+    }
+  };
 
   const handleAddNotice = async (e: React.FormEvent) => { e.preventDefault(); await savePortal('add-notice', {...newNotice,branches:newNotice.branches.includes('All')?branchesList.map(b=>b.name):newNotice.branches},()=>{setShowAddNotice(false);setNewNotice({title:'',content:'',branches:[]});}); };
 
@@ -814,7 +840,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
 
             {activeTab === 'incharges' && (
               <button 
-                onClick={() => pausedAction()}
+                onClick={() => setShowAddIncharge(true)}
                 className="w-full sm:w-auto px-6 py-3 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 whitespace-nowrap text-sm"
               >
                 <Users className="w-4 h-4" />
@@ -1454,18 +1480,18 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setShowAddIncharge(false)}
+              onClick={closeInchargeForm}
               className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
             />
             <motion.div 
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl p-8"
+              className="relative max-h-[90dvh] overflow-y-auto w-full max-w-md bg-white rounded-3xl shadow-2xl p-8"
             >
               <div className="flex justify-between items-center mb-6">
                 <h3 className="text-xl font-bold text-slate-900">Add New Incharge</h3>
-                <button onClick={() => setShowAddIncharge(false)} className="text-slate-400 hover:text-slate-600">
+                <button onClick={closeInchargeForm} className="text-slate-400 hover:text-slate-600">
                   <CloseIcon className="w-6 h-6" />
                 </button>
               </div>
@@ -1500,16 +1526,11 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                       value={newIncharge.role}
                       onChange={(e) => {
                         const role = e.target.value;
-                        let branches: string[] = [];
-                        if (role === 'chairman') {
-                          branches = branchesList.map(b => b.name);
-                        }
-                        setNewIncharge({...newIncharge, role, branches});
+                        setNewIncharge({...newIncharge, role, branches: []});
                       }}
                     >
                       <option value="branch_incharge">Branch Incharge</option>
                       <option value="super_incharge">Super Incharge</option>
-                      <option value="chairman">Chairman</option>
                     </select>
                   </div>
 
@@ -1528,7 +1549,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                         ))}
                       </select>
                     </div>
-                  ) : newIncharge.role === 'super_incharge' ? (
+                  ) : (
                     <div className="space-y-2">
                       <label className="text-xs font-bold text-slate-400 uppercase block mb-2">Select Accessible Branches</label>
                       <div className="grid grid-cols-2 gap-3">
@@ -1553,18 +1574,6 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                         <p className="text-[10px] text-red-500 font-bold">Please select at least one branch</p>
                       )}
                     </div>
-                  ) : (
-                    <div className="p-4 bg-slate-50 rounded-xl border border-slate-100">
-                      <p className="text-xs font-bold text-slate-400 uppercase mb-2">Accessible Branches</p>
-                      <p className="text-sm font-bold text-slate-900">All Branches (Full Access)</p>
-                      <div className="flex flex-wrap gap-1 mt-2">
-                        {branchesList.map(b => (
-                          <span key={b.id} className="px-2 py-0.5 bg-white border border-slate-200 rounded-full text-[10px] font-bold text-slate-600">
-                            {b.name}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
                   )}
                 </div>
                 <div className="space-y-1">
@@ -1572,16 +1581,18 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                   <input 
                     type="password" 
                     required
-                    minLength={6}
+                    minLength={10} maxLength={72} autoComplete="new-password"
                     className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-slate-900 outline-none transition-all"
                     value={newIncharge.password}
                     onChange={(e) => setNewIncharge({...newIncharge, password: e.target.value})}
                   />
                 </div>
                 
-                <button 
+                <p className="text-sm text-slate-600">Use at least 10 characters. After creation, verify the details and select Approve login in the staff list.</p>
+                {creationError && <p role="alert" className="text-sm text-red-700">{creationError}</p>}
+                <button
                   type="submit"
-                  disabled={isUpdating === 'adding-incharge'}
+                  disabled={!!isUpdating || !newIncharge.branches.length}
                   className="w-full py-4 bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2 disabled:opacity-60"
                 >
                   {isUpdating === 'adding-incharge' ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Create Account'}
