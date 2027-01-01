@@ -1,5 +1,6 @@
+import { dashboardPaths } from '../lib/dashboardRoutes';
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { Menu, RefreshCw, X, House, Settings, LogOut, Users, FileText, CalendarCheck, UserCog, Megaphone, Building2, KeyRound } from 'lucide-react';
+import { Menu, RefreshCw, X, House, Search, Settings, LogOut, Users, FileText, CalendarCheck, UserCog, Megaphone, Building2, KeyRound } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { PSS_LOGO } from './SideNavigation';
@@ -31,7 +32,7 @@ type Props<T extends Section> = {
   subtitle: string;
   items: Item<T>[];
   active: T;
-  onSelect: (id: T) => void;
+  onSelect?: (id: T) => void;
   onSettings: () => void;
   onSignOut: () => void;
   onRefresh: () => void;
@@ -46,6 +47,7 @@ export default function DashboardLayout<T extends Section>({
   const [menuOpen, setMenuOpen] = useState(false);
   const reducedMotion = useReducedMotion();
   const drawer = useRef<HTMLDialogElement>(null);
+  const [menuSearch, setMenuSearch] = useState('');
   const current = items.find(item => item.id === active);
   const title = current?.label ?? sections[active];
 
@@ -69,20 +71,23 @@ export default function DashboardLayout<T extends Section>({
 
   function showSection(id: T) {
     setMenuOpen(false);
-    onSelect(id);
+    setMenuSearch('');
+    onSelect?.(id);
     window.scrollTo(0, 0);
     requestAnimationFrame(() => document.getElementById('dashboard-title')?.focus({ preventScroll: true }));
   }
 
   const makeItem = ({ id, count, label }: Item<T>) => ({
     label: label ?? sections[id],
+    to: '../' + dashboardPaths[id],
     icon: icons[id],
     count: loading ? undefined : count,
     active: id === active,
     onClick: () => showSection(id),
   });
 
-  const links = items.map(makeItem);
+  const query = menuSearch.trim().toLowerCase();
+  const links = items.map(makeItem).filter(item => item.label.toLowerCase().includes(query));
 
   const navigation = (
     <nav aria-label="Dashboard navigation" className="flex h-full flex-col gap-5 overflow-y-auto border-r border-slate-200 bg-white px-5 py-6 xl:px-6">
@@ -97,7 +102,14 @@ export default function DashboardLayout<T extends Section>({
         </Link>
         {menuOpen && <button type="button" aria-label="Close dashboard menu" className="p-2" onClick={() => setMenuOpen(false)}><X size={20} /></button>}
       </div>
+      <label className="flex shrink-0 items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-slate-400 shadow-sm focus-within:ring-2 focus-within:ring-blue-500">
+        <Search size={20} aria-hidden="true" />
+        <input type="search" aria-label="Search menu" placeholder="Search menu..."
+          value={menuSearch} onChange={event => setMenuSearch(event.target.value)}
+          className="min-w-0 flex-1 text-slate-900 placeholder:text-slate-400 outline-none" />
+      </label>
       <div className="space-y-3">
+        {!links.length && <p role="status" className="text-sm text-slate-500">No matching sections</p>}
         {links.map(item => {
           const Icon: typeof Users = item.icon;
           const content = <>
@@ -105,8 +117,8 @@ export default function DashboardLayout<T extends Section>({
             {item.label}
             {item.count !== undefined && <span className="ml-auto text-xs tabular-nums">{item.count}</span>}
           </>;
-          return <button key={item.label} type="button" onClick={item.onClick} aria-current={item.active ? 'page' : undefined}
-            className={row + (item.active ? selected : idle)}>{content}</button>;
+          return <Link key={item.label} relative="path" to={item.to} onClick={item.onClick} aria-current={item.active ? 'page' : undefined}
+            className={row + (item.active ? selected : idle)}>{content}</Link>;
         })}
       </div>
       <div className="space-y-3 border-t border-slate-200 pt-4">

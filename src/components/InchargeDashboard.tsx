@@ -1,3 +1,4 @@
+import type { InchargeSection } from '../lib/dashboardRoutes';
 import DashboardLayout from './DashboardLayout';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -111,18 +112,18 @@ interface Notice {
 }
 
 interface InchargeDashboardProps {
+  activeTab: InchargeSection;
   onLogout: () => void;
   onChangePassword: () => void;
 }
 
-export default function InchargeDashboard({ onLogout, onChangePassword }: InchargeDashboardProps) {
+export default function InchargeDashboard({ activeTab, onLogout, onChangePassword }: InchargeDashboardProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filter, setFilter] = useState('All');
   const [branchFilter, setBranchFilter] = useState('All');
   const [classFilter, setClassFilter] = useState('All');
   const [yearFilter, setYearFilter] = useState('All');
   const [appFilter, setAppFilter] = useState('All');
-  const [activeTab, setActiveTab] = useState<'students' | 'applications' | 'attendance' | 'notices'>('students');
   const [applications, setApplications] = useState<FeeApplication[]>([]);
   const [attendanceLogs, setAttendanceLogs] = useState<any[]>([]);
   const [studentsList, setStudentsList] = useState<Student[]>([]);
@@ -499,7 +500,6 @@ export default function InchargeDashboard({ onLogout, onChangePassword }: Inchar
           { id: 'attendance', count: attendanceLogs.length },
           { id: 'notices', count: notices.length },
         ]}
-        onSelect={setActiveTab}
         onSettings={onChangePassword}
         onSignOut={handleLogoutClick}
         onRefresh={() => setRecoveryReload(value => value + 1)}

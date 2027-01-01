@@ -53,6 +53,9 @@
     }
   ],
   "rewrites": [
+    { "source": "/incharge-dashboard/:section", "destination": "/incharge-dashboard" },
+    { "source": "/super-incharge-dashboard/:section", "destination": "/super-incharge-dashboard" },
+    { "source": "/chairman-dashboard/:section", "destination": "/chairman-dashboard" },
     {
       "source": "/api/auth",
       "destination": "/api/otp"
@@ -404,7 +407,7 @@
       ]
     },
     {
-      "source": "/chairman-dashboard",
+      "source": "/chairman-dashboard/:path*",
       "headers": [
         {
           "key": "X-Robots-Tag",
@@ -417,7 +420,7 @@
       ]
     },
     {
-      "source": "/super-incharge-dashboard",
+      "source": "/super-incharge-dashboard/:path*",
       "headers": [
         {
           "key": "X-Robots-Tag",
@@ -430,7 +433,7 @@
       ]
     },
     {
-      "source": "/incharge-dashboard",
+      "source": "/incharge-dashboard/:path*",
       "headers": [
         {
           "key": "X-Robots-Tag",

@@ -1,3 +1,4 @@
+import type { ChairmanSection } from '../lib/dashboardRoutes';
 import { registrationRequest } from '../lib/registration';
 import DashboardLayout from './DashboardLayout';
 import React, { useState, useEffect } from 'react';
@@ -123,19 +124,19 @@ interface Branch {
 }
 
 interface ChairmanDashboardProps {
+  activeTab: ChairmanSection;
   students: Student[];
   onLogout: () => void;
   onChangePassword: () => void;
 }
 
-export default function ChairmanDashboard({ students, onLogout, onChangePassword }: ChairmanDashboardProps) {
+export default function ChairmanDashboard({ activeTab, students, onLogout, onChangePassword }: ChairmanDashboardProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filter, setFilter] = useState('All');
   const [branchFilter, setBranchFilter] = useState('All');
   const [classFilter, setClassFilter] = useState('All');
   const [yearFilter, setYearFilter] = useState('All');
   const [appFilter, setAppFilter] = useState('All');
-  const [activeTab, setActiveTab] = useState<'students' | 'applications' | 'attendance' | 'incharges' | 'notices' | 'signup-code' | 'branches'>('students');
   const [signupCode, setSignupCode] = useState<{ code: string | null, expiresAt: string | null }>({ code: null, expiresAt: null });
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
   const [applications, setApplications] = useState<FeeApplication[]>([]);
@@ -248,6 +249,10 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
       setIsGeneratingCode(false);
     }
   };
+
+  useEffect(() => {
+    if (activeTab === 'signup-code') { void loadCode('current'); }
+  }, [activeTab]);
 
   useEffect(() => {
     if (!signupCode.expiresAt) return;
@@ -694,10 +699,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
           { id: 'signup-code' },
         ]}
         onSelect={tab => {
-          setActiveTab(tab);
-          if (tab === 'signup-code') {
-            void loadCode('current');
-          } else {
+          if (tab !== 'signup-code') {
             setBranchFilter('All');
             setFilter('All');
           }

@@ -1,3 +1,4 @@
+import type { InchargeSection } from '../lib/dashboardRoutes';
 import DashboardLayout from './DashboardLayout';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -103,6 +104,7 @@ interface FeeApplication {
 }
 
 interface SuperInchargeDashboardProps {
+  activeTab: InchargeSection;
   onLogout: () => void;
   onChangePassword: () => void;
 }
@@ -113,14 +115,13 @@ type AttendanceRecord = {
 };
 type BranchNotice = { id: string; title: string; content: string; branches: string[]; created_at: string };
 
-export default function SuperInchargeDashboard({ onLogout, onChangePassword }: SuperInchargeDashboardProps) {
+export default function SuperInchargeDashboard({ activeTab, onLogout, onChangePassword }: SuperInchargeDashboardProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filter, setFilter] = useState('All');
   const [branchFilter, setBranchFilter] = useState('All');
   const [classFilter, setClassFilter] = useState('All');
   const [yearFilter, setYearFilter] = useState('All');
   const [appFilter, setAppFilter] = useState('All');
-  const [activeTab, setActiveTab] = useState<'students' | 'applications' | 'attendance' | 'notices'>('applications');
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [notices, setNotices] = useState<BranchNotice[]>([]);
   const [applications, setApplications] = useState<FeeApplication[]>([]);
@@ -468,7 +469,7 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
           { id: 'attendance', count: attendance.length },
           { id: 'notices', count: notices.length },
         ]}
-        onSelect={tab => { setActiveTab(tab); setSearchTerm(''); }}
+        onSelect={() => setSearchTerm('')}
         onSettings={onChangePassword}
         onSignOut={() => setShowLogoutConfirm(true)}
         onRefresh={() => setRecoveryReload(value => value + 1)}

@@ -29,6 +29,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 
 import Home from './pages/Home';
+import { chairmanSections, dashboardPaths, inchargeSections } from './lib/dashboardRoutes';
 import SideNavigation, { PSS_LOGO } from './components/SideNavigation';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -423,7 +424,8 @@ function RouteSeo() {
 
   useEffect(() => {
     const route = normalizeRoute(pathname);
-    const page = PAGE_BY_ROUTE.get(route);
+    const dashboard = route.match(/^\/(chairman|super-incharge|incharge)-dashboard\//);
+    const page = PAGE_BY_ROUTE.get(dashboard ? dashboard[0].slice(0, -1) : route);
     const url = SITE_URL + route;
     const title = page?.title ?? 'Page Not Found | PSS Trust';
     const description = page?.description ?? 'The requested page is not available on the PSS Trust website.';
@@ -1206,27 +1208,36 @@ function AppContent() {
               <Route path="/chairman-otp" element={<Navigate to="/admin-login" replace />} />
               <Route path="/incharge-otp" element={<Navigate to="/admin-login" replace />} />
 
-              <Route path="/chairman-dashboard" element={
-                <SessionGate key={gateKey} roles={['chairman']}>
-                  {(_session, logout) => (
-                    <ChairmanDashboard students={[]} onLogout={logout} onChangePassword={openPassword} />
-                  )}
-                </SessionGate>
-              } />
-              <Route path="/super-incharge-dashboard" element={
-                <SessionGate key={gateKey} roles={['super_incharge']}>
-                  {(_session, logout) => (
-                    <SuperInchargeDashboard onLogout={logout} onChangePassword={openPassword} />
-                  )}
-                </SessionGate>
-              } />
-              <Route path="/incharge-dashboard" element={
-                <SessionGate key={gateKey} roles={['branch_incharge']}>
-                  {(_session, logout) => (
-                    <InchargeDashboard onLogout={logout} onChangePassword={openPassword} />
-                  )}
-                </SessionGate>
-              } />
+              <Route path="/chairman-dashboard" element={<Navigate replace to={'/chairman-dashboard/' + dashboardPaths.students} />} />
+              {chairmanSections.map(section => (
+                <Route key={'/chairman-dashboard/' + section} path={'/chairman-dashboard/' + dashboardPaths[section]} element={
+                  <SessionGate key="chairman" roles={['chairman']}>
+                    {(_session, logout) => (
+                      <ChairmanDashboard activeTab={section} students={[]} onLogout={logout} onChangePassword={openPassword} />
+                    )}
+                  </SessionGate>
+                } />
+              ))}
+              <Route path="/super-incharge-dashboard" element={<Navigate replace to={'/super-incharge-dashboard/' + dashboardPaths.applications} />} />
+              {inchargeSections.map(section => (
+                <Route key={'/super-incharge-dashboard/' + section} path={'/super-incharge-dashboard/' + dashboardPaths[section]} element={
+                  <SessionGate key="super_incharge" roles={['super_incharge']}>
+                    {(_session, logout) => (
+                      <SuperInchargeDashboard activeTab={section} onLogout={logout} onChangePassword={openPassword} />
+                    )}
+                  </SessionGate>
+                } />
+              ))}
+              <Route path="/incharge-dashboard" element={<Navigate replace to={'/incharge-dashboard/' + dashboardPaths.students} />} />
+              {inchargeSections.map(section => (
+                <Route key={'/incharge-dashboard/' + section} path={'/incharge-dashboard/' + dashboardPaths[section]} element={
+                  <SessionGate key="branch_incharge" roles={['branch_incharge']}>
+                    {(_session, logout) => (
+                      <InchargeDashboard activeTab={section} onLogout={logout} onChangePassword={openPassword} />
+                    )}
+                  </SessionGate>
+                } />
+              ))}
             </Route>
             <Route path="*" element={<NotFound />} />
           </Route>
