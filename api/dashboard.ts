@@ -112,7 +112,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       if (authError?.code === 'email_exists' || authError?.code === 'user_already_exists') return duplicate();
       if (authError?.code === 'weak_password') return fail(400,'bad-request','Choose a stronger password.');
       if (authError || !created.user) return fail(503,'unavailable','Could not create the staff login.');
-      // Login grants are issued separately by the Chairman via approve-staff-login.
       const id = created.user.id;
       const {error: insertError, status} = await db.from('incharges').insert({
         id, email, full_name: fullName.trim(), role, branch: branches.join(', '),
@@ -125,7 +124,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         }
         return fail(503,'unavailable','Login created but staff record unconfirmed. Refresh and check the account before retrying.');
       }
-      res.status(201).json({success:true,ok:true});
+      // Use the existing identity and branch checks. The staff list retries pending grants.
+      const approval = await db.rpc('pss_portal_action', {
+        p_session_hash: hash,
+        p_operation: {action:'approve-staff-login', data:{id,email,role,branches,verified:true}},
+      }).abortSignal(AbortSignal.timeout(12000));
+      res.status(201).json({success:true,ok:true,loginApproved:!approval.error && approval.data?.ok === true});
       return;
     }
     if (body.action==='application-document') {

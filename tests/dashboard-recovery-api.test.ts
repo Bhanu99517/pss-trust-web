@@ -67,6 +67,15 @@ const rpc=globalThis.fetch;
 const id='d754d4c6-77df-4961-965d-84b88c297634';
 let saved=false;
 globalThis.fetch=async(url:any,init:any)=>{
+  if(String(url).endsWith('/rpc/pss_portal_action')){
+    assert.equal(saved,true);
+    const operation=JSON.parse(init.body);
+    assert.equal(operation.p_session_hash,createHash('sha256').update(mockToken).digest('hex'));
+    assert.deepEqual(operation.p_operation,{action:'approve-staff-login',data:{
+      id,email:'staff@example.org',role:input.role,branches:input.branches,verified:true,
+    }});
+    return Response.json({ok:true});
+  }
   if(String(url).includes('/rpc/')) return rpc(url,init);
   const payload=JSON.parse(init.body);
   if(String(url).endsWith('/auth/v1/admin/users')){
@@ -81,5 +90,5 @@ globalThis.fetch=async(url:any,init:any)=>{
 const result=await createStaff();
 assert.equal(result.status,201);
 assert.equal(saved,true);
-assert.deepEqual(result.output,{success:true,ok:true});
+assert.deepEqual(result.output,{success:true,ok:true,loginApproved:true});
 console.log('PASS: chairman-only staff creation, role and branch restrictions, staff identity binding.');

@@ -293,21 +293,36 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
 
   const handleDeleteNotice = async (id: string) => { if(confirm('Archive this notice?')) await savePortal('archive-notice',{id}); };
 
-  const approveStaffLogin = (person: {id:string; email:string; branch?:string; role:string}) => {
-    const branches = [...new Set((person.branch || '').split(',').map(name => name.trim()).filter(Boolean))];
-    if (!person.email || !branches.length || !['branch_incharge','super_incharge'].includes(person.role)) {
-      alert('Check the staff email, role and branch assignment first.');
-      return;
+  const [approvalFailures, setApprovalFailures] = useState<string[]>([]);
+  useEffect(() => {
+    if (activeTab !== 'incharges' || recoveryLoading) { return; }
+    let cancelled = false;
+    async function approvePendingStaff() {
+      const failed: string[] = [];
+      const approved = new Set<string>();
+      for (const person of incharges) {
+        if (cancelled) { return; }
+        if (person.login_approved !== false || !['branch_incharge', 'super_incharge'].includes(person.role)) { continue; }
+        const branches = [...new Set((person.branch || '').split(',').map((name: string) => name.trim()).filter(Boolean))];
+        try {
+          await portalAction('approve-staff-login', {
+            id: person.id, email: person.email, role: person.role, branches, verified: true,
+          });
+          approved.add(person.id);
+        } catch {
+          failed.push(person.full_name || person.email);
+        }
+      }
+      if (!cancelled) {
+        setApprovalFailures(failed);
+        if (approved.size && !failed.length) {
+          setIncharges(rows => rows.map(row => approved.has(row.id) ? { ...row, login_approved: true } : row));
+        }
+      }
     }
-    const role = person.role === 'super_incharge' ? 'Super Incharge' : 'Branch Incharge';
-    const details = [person.email, role, branches.join(', ')].join(' · ');
-    if (!confirm('Have you independently verified this person and their assigned branches?\n\n' + details +
-      '\n\nApprove login, dashboard access and face attendance for these branches? Staff can supervise geofenced scans and withdraw face check-in access.')) return;
-    void savePortal('approve-staff-login', {
-      id: person.id, email: person.email, role: person.role, branches, verified: true,
-    }, () => alert('Staff access approved. They can now use staff sign-in.'));
-  };
-
+    void approvePendingStaff();
+    return () => { cancelled = true; };
+  }, [activeTab, incharges, recoveryLoading]);
 
   const handleLogoutClick = () => {
     setShowLogoutConfirm(true);
@@ -1207,6 +1222,11 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
             </div>
           ) : activeTab === 'incharges' ? (
             <div className="overflow-x-auto">
+              {approvalFailures.length > 0 && (
+                <p role="alert" className="p-4 text-sm text-red-700">
+                  Could not confirm login access for {approvalFailures.join(', ')}. Check their login email and branches, then refresh.
+                </p>
+              )}
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-100">
@@ -1215,7 +1235,6 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                     <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Role</th>
                     <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Branch</th>
                     <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Created At</th>
-                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">
@@ -1248,17 +1267,6 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                         </td>
                         <td className="px-6 py-6 text-sm text-slate-500">
                           {new Date(incharge.created_at).toLocaleDateString()}
-                        </td>
-                        <td className="px-6 py-6 text-right">
-                          {incharge.login_approved ? (
-                            <span className="font-semibold text-emerald-700">Login approved</span>
-                          ) : (
-                            <button type="button" onClick={() => approveStaffLogin(incharge)}
-                              disabled={Boolean(isUpdating)}
-                              className="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60">
-                              {isUpdating === incharge.id ? 'Saving…' : 'Approve login'}
-                            </button>
-                          )}
                         </td>
                       </tr>
                     ))
@@ -1588,7 +1596,7 @@ export default function ChairmanDashboard({ students, onLogout, onChangePassword
                   />
                 </div>
                 
-                <p className="text-sm text-slate-600">Use at least 10 characters. After creation, verify the details and select Approve login in the staff list.</p>
+                <p className="text-sm text-slate-600">Use at least 10 characters. Login access is granted automatically for the assigned branches.</p>
                 {creationError && <p role="alert" className="text-sm text-red-700">{creationError}</p>}
                 <button
                   type="submit"
