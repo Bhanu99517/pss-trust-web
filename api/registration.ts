@@ -119,7 +119,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!record(body.formData)) return fail(400,'Missing student details.');
     try { operation.student = studentFields(body.formData); }
     catch { return fail(400,'Go back and check your student details, contact numbers, dates and marks.'); }
-    if (action === 'register' && (body.descriptor !== undefined || body.formData.classStandard !== '10th')) {
+    // Older signup bundles submitted 'register' from the code screen. They cannot
+    // handle a verification-only response and must never create a partial record.
+    if (action === 'register' && body.descriptor === undefined && body.formData.classStandard !== '10th')
+      return fail(409,'This signup form is out of date. Reload the signup page to continue with face registration.');
+    if (action === 'register' && body.descriptor !== undefined) {
       const face = body.descriptor;
       if (body.consent !== true || !Array.isArray(face) || face.length !== 128 ||
           !face.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100) ||
@@ -145,7 +149,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         case 'code': return fail(400,'Invalid or expired registration code. Ask the Chairman for the current code.');
         case 'branch': return fail(400,'Go back and choose an available Trust branch.');
         case 'duplicate': return fail(409,'These details may already be registered. Please contact your branch.');
-        case 'face': return fail(400,'Please complete face capture again.');
+        case 'face': return action === 'verify'
+          ? fail(503,'The registration database needs an update before signup codes can be verified. Please contact your branch.')
+          : fail(400,'Please complete face capture again.');
         default: return unavailable();
       }
     }

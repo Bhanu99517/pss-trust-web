@@ -372,7 +372,8 @@ export default defineConfig({
           'icon-512.png',
           'images/PSS-Banner.png',
         ],
-        globIgnores: ['**/models/**', '**/mediapipe/**'],
+        // Signup must load the form matching the current registration API.
+        globIgnores: ['**/models/**', '**/mediapipe/**', '**/signup.html'],
         cleanupOutdatedCaches: true,
 
         // Known routes use their own precached .html files or the network.

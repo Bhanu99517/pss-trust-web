@@ -25,6 +25,9 @@ export async function registrationRequest(input: Branches | Chairman | Registrat
         ? 'Registration could not be confirmed. Check with your branch before submitting again.'
         : 'Could not connect. Please try again.');
     }
+    if (input.action === 'verify' && result.verified !== true) {
+      throw new Error('The signup code could not be verified. Please try again.');
+    }
     return result;
   } finally {
     window.clearTimeout(timer);

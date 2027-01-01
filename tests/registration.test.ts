@@ -74,7 +74,11 @@ const diploma = {...formData,classStandard:'diploma',email:'student@example.org'
   yearOfJoining:'2024',sscYear:'2023',sscPercentage:'85',collegeName:'Example College',branch:'Civil',
   pinNumber:'12345',diplomaPercentage:'82',btechYear:'1st'};
 await request({...valid,action:'verify',formData:diploma},200);
-await request({...valid,formData:diploma},400);
+assert.equal(last.action,'verify');
+assert.equal(last.descriptor,undefined);
+const oldForm = await request({...valid,formData:diploma},409);
+assert.match(oldForm.message,/Reload the signup page/);
+assert.equal(last.action,'verify');
 await request({...enrollment,formData:diploma},200);
 await request(valid,200);
 assert.equal(last.student.email,null);

@@ -38,7 +38,7 @@ function cameraMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Face capture could not finish. Please try again.';
 }
 
-/** Shared camera UI for the two existing pages. No new page or data route. */
+/** Shared preview for registration and attendance. Each retains its own scan plan. */
 export default function FaceCapture({ mode, includePhoto = true, onCaptured, onComplete, challenges, onScanStart, onStopped }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -159,88 +159,53 @@ export default function FaceCapture({ mode, includePhoto = true, onCaptured, onC
     scanning ? progress?.message ?? 'Keep your face inside the guide and look straight ahead.' :
     'Use good front lighting. Remove obstructions and keep only your face in view.';
 
-  if (mode === 'verify' && challenges) {
-    const clear = scanning && progress?.qualityReady === true;
-    // Green means the detector is ready for the blink. Showing green during
-    // open-eye calibration prompted students to blink before it could count.
-    const preparing = clear && progress.stage === 'preparing';
-    const ring = !scanning || preparing ? 'border-slate-300 ring-slate-100'
-      : clear ? 'border-emerald-500 ring-emerald-100' : 'border-red-500 ring-red-100';
-    return <div className="space-y-5 text-center">
-      <div className={'relative mx-auto aspect-square w-full max-w-[min(300px,43dvh)] overflow-hidden rounded-full border-[6px] bg-slate-950 ring-4 transition-colors ' + ring}>
-        <video ref={videoRef} aria-label="Live camera preview" autoPlay playsInline muted
-          className="absolute inset-0 h-full w-full scale-x-[-1] object-cover" />
-        {!scanning && phase !== 'loading' && <div className="absolute inset-0 grid place-items-center bg-slate-900">
-          <Loader2 className="h-10 w-10 animate-spin text-white" aria-hidden="true" />
-        </div>}
-      </div>
-      <div role="status" aria-live="polite" className="min-h-24 space-y-2">
-        {scanning && <p className={'text-sm font-semibold ' + (preparing ? 'text-slate-600' : clear ? 'text-emerald-700' : 'text-red-700')}>
-          {preparing ? 'Wait for the green ring' :
-            clear ? 'Face detected · Clear image · Good lighting' : (progress?.quality || 'Centre your face inside the circle')}
-        </p>}
-        <p className="text-lg font-semibold">
-          {scanning && !clear ? 'Look straight at the camera.' : message}
-        </p>
-      </div>
-      {scanning && progress && <div className="mx-auto max-w-xs space-y-2">
-        <div className="flex gap-1.5" aria-hidden="true">
-          {Array.from({ length: progress.totalSteps + 3 }, (_, i) =>
-            <span key={i} className={'h-1.5 flex-1 rounded-full ' + (i < progress.steps + progress.samples ? 'bg-emerald-500' : 'bg-slate-200')} />)}
-        </div>
-        <p className="text-xs font-semibold text-slate-600">
-          {progress.totalSteps === 1 ? 'Attendance saves automatically after verification.'
-            : progress.steps < progress.totalSteps ? `Step ${progress.steps + 1} of ${progress.totalSteps}` : 'Finishing scan…'}
-        </p>
+  const clear = scanning && progress?.qualityReady === true;
+  // Green means the detector is ready for the blink. Showing green during
+  // open-eye calibration prompted students to blink before it could count.
+  const preparing = clear && progress.stage === 'preparing';
+  const ring = !scanning || preparing ? 'border-slate-300 ring-slate-100'
+    : clear ? 'border-emerald-500 ring-emerald-100' : 'border-red-500 ring-red-100';
+  return <div className="space-y-5 text-center">
+    <div className={'relative mx-auto aspect-square w-full max-w-[min(300px,43dvh)] overflow-hidden rounded-full border-[6px] bg-slate-950 ring-4 transition-colors ' + ring}>
+      <video ref={videoRef} aria-label="Live camera preview" autoPlay playsInline muted
+        className="absolute inset-0 h-full w-full scale-x-[-1] object-cover" />
+      {!scanning && phase !== 'loading' && <div className="absolute inset-0 grid place-items-center bg-slate-900">
+        {phase === 'idle' && !challenges ? <Camera className="size-12 text-slate-400" aria-hidden="true" /> :
+          phase === 'done' ? <CheckCircle2 className="size-12 text-emerald-400" aria-hidden="true" /> :
+          <Loader2 className="h-10 w-10 animate-spin text-white" aria-hidden="true" />}
       </div>}
-      {phase !== 'saving' && phase !== 'done' && <button type="button" onClick={() => {
-        attemptRef.current?.abort(); endCamera(); onStopped?.('Scan cancelled.');
-      }} className="w-full rounded-xl border border-slate-300 bg-white py-3 font-semibold text-slate-700">Cancel capture</button>}
-    </div>;
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="relative mx-auto w-full max-w-[320px] aspect-[4/3] overflow-hidden rounded-2xl bg-slate-950">
-        <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 h-full w-full object-contain scale-x-[-1]" />
-        {scanning && (
-          <div aria-hidden="true" className={`pointer-events-none absolute left-[26%] right-[26%] top-[10%] bottom-[10%] rounded-[48%] border-2 transition-colors ${progress?.qualityReady ? 'border-emerald-400' : 'border-amber-300'}`} />
-        )}
-        {!scanning && phase !== 'loading' && (
-          <div className="absolute inset-0 grid place-items-center bg-slate-900/90">
-            {phase === 'done' ? <CheckCircle2 className="h-14 w-14 text-emerald-400" /> :
-              busy ? <Loader2 className="h-10 w-10 animate-spin text-white" /> :
-              <Camera className="h-12 w-12 text-slate-400" />}
-          </div>
-        )}
-      </div>
-      <div aria-live="polite" role="status" className="space-y-2">
-        <p className={`text-base font-semibold ${phase === 'done' ? 'text-emerald-700' : 'text-slate-900'}`}>{message}</p>
-        {scanning && progress && (
-          <>
-            <p className={`text-sm ${progress.qualityReady ? 'text-emerald-700' : 'text-amber-700'}`}>{progress.quality}</p>
-            <div aria-label="Capture progress" className="flex gap-1.5">
-              {Array.from({length: progress.totalSteps + 3}, (_, i) => (
-                <span key={i} className={`h-1.5 flex-1 rounded-full ${i < progress.steps + progress.samples ? 'bg-emerald-500' : 'bg-slate-200'}`} />
-              ))}
-            </div>
-            <p className="text-xs text-slate-500">Actions {progress.steps}/{progress.totalSteps} · Clear images {progress.samples}/3</p>
-          </>
-        )}
-      </div>
-      {PAD_OBSERVE && pad && <p className="text-xs text-slate-500" role="status">
-        Optional neural observation: {pad.status === 'scored'
-          ? pad.values.map(v => v.toFixed(3)).join(' / ')
-          : 'unavailable'}. Uncalibrated model output; not used for the attendance decision.
-      </p>}
-      {error && <div role="alert" className="flex gap-2 rounded-xl bg-red-50 p-3 text-left text-sm text-red-700">
-        <AlertCircle className="h-5 w-5 shrink-0" /><span>{error}</span>
-      </div>}
-      {phase === 'idle' && !challenges && <button type="button" onClick={start} className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-4 font-bold text-white hover:bg-slate-800">
-        <Camera className="h-5 w-5" /> {mode === 'enroll' ? 'Start Face Registration' : 'Start Face Verification'}
-      </button>}
-      {busy && phase !== 'saving' && <button type="button" onClick={() => { attemptRef.current?.abort(); endCamera(); }} className="w-full rounded-xl bg-slate-100 py-3 font-semibold text-slate-700">Cancel capture</button>}
-      {phase !== 'done' && <p className="text-xs leading-relaxed text-slate-500">If face verification is not possible, contact your branch staff for attendance or registration assistance.</p>}
     </div>
-  );
+    <div role="status" aria-live="polite" className="min-h-24 space-y-2">
+      {scanning && <p className={'text-sm font-semibold ' + (preparing ? 'text-slate-600' : clear ? 'text-emerald-700' : 'text-red-700')}>
+        {preparing ? 'Wait for the green ring' :
+          clear ? 'Face detected · Clear image · Good lighting' : (progress?.quality || 'Centre your face inside the circle')}
+      </p>}
+      <p className="text-lg font-semibold">
+        {mode === 'verify' && scanning && !clear ? 'Look straight at the camera.' : message}
+      </p>
+    </div>
+    {scanning && progress && <div className="mx-auto max-w-xs space-y-2">
+      <div className="flex gap-1.5" aria-hidden="true">
+        {Array.from({ length: progress.totalSteps + 3 }, (_, i) =>
+          <span key={i} className={'h-1.5 flex-1 rounded-full ' + (i < progress.steps + progress.samples ? 'bg-emerald-500' : 'bg-slate-200')} />)}
+      </div>
+      <p className="text-xs font-semibold text-slate-600">
+        {mode === 'verify' && progress.totalSteps === 1 ? 'Attendance saves automatically after verification.'
+          : progress.steps < progress.totalSteps ? `Step ${progress.steps + 1} of ${progress.totalSteps}` : 'Finishing scan…'}
+      </p>
+    </div>}
+    {!challenges && PAD_OBSERVE && pad && <p className="text-xs text-slate-500" role="status">
+      Optional neural observation: {pad.status === 'scored'
+        ? pad.values.map(v => v.toFixed(3)).join(' / ')
+        : 'unavailable'}. Uncalibrated model output; not used for the attendance decision.
+    </p>}
+    {!challenges && error && <div role="alert" className="flex gap-2 rounded-xl bg-red-50 p-3 text-left text-sm text-red-700">
+      <AlertCircle className="h-5 w-5 shrink-0" /><span>{error}</span>
+    </div>}
+    {phase === 'idle' && !challenges && <button type="button" onClick={start} className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-4 font-bold text-white hover:bg-slate-800">
+      <Camera className="h-5 w-5" /> {mode === 'enroll' ? 'Start Face Registration' : 'Start Face Verification'}
+    </button>}
+    {busy && phase !== 'saving' && <button type="button" onClick={() => { attemptRef.current?.abort(); endCamera(); onStopped?.('Scan cancelled.'); }} className="w-full rounded-xl bg-slate-100 py-3 font-semibold text-slate-700">Cancel capture</button>}
+    {!challenges && phase !== 'done' && <p className="text-xs leading-relaxed text-slate-500">If face verification is not possible, contact your branch staff for attendance or registration assistance.</p>}
+  </div>;
 }
