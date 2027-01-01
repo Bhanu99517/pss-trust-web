@@ -845,7 +845,7 @@ export interface FaceDescriptorResult {
   readonly modelId: typeof FACE_MODEL_ID;
 }
 
-function isFrontal(metrics: FaceMetrics | null): boolean {
+export function isFrontal(metrics: FaceMetrics | null): boolean {
   return metrics !== null &&
     Math.abs(metrics.yawProxy) <= 0.15 &&
     Math.abs(metrics.rollDegrees) <= 12 &&

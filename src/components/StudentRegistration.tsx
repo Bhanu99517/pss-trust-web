@@ -1,5 +1,5 @@
 import FaceCapture, { type CapturedFace } from './FaceCapture';
-import { selectConsistentProbeDescriptor, serializeFaceDescriptor } from '../lib/faceModels';
+import { serializeFaceDescriptor } from '../lib/faceModels';
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, User, GraduationCap, Building2, Calendar, Hash, Percent, School, Phone, Mail, MapPin, CheckCircle2, AlertCircle, Loader2, Lock, Sparkles, Shield, Briefcase } from 'lucide-react';
@@ -206,12 +206,7 @@ export default function StudentRegistration({ onBack }: SignupProps) {
 
   async function saveCapture({ samples }: CapturedFace, signal: AbortSignal) {
     signal.throwIfAborted();
-    const selected = selectConsistentProbeDescriptor(samples);
-    try {
-      await finishRegistration(serializeFaceDescriptor(selected.descriptor));
-    } finally {
-      selected.descriptor.fill(0);
-    }
+    await finishRegistration(serializeFaceDescriptor(samples[0].descriptor));
   }
 
   if (step === 'face') {
@@ -220,13 +215,13 @@ export default function StudentRegistration({ onBack }: SignupProps) {
         <section className="mx-auto max-w-md space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-lg">
           <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Step 3 of 3 &middot; Code verified</p>
           <h1 className="text-2xl font-bold text-slate-900">Face registration</h1>
-          <p className="text-sm text-slate-600">Use the student's front camera in good light. Follow the prompts until three clear samples are captured. Registration saves automatically.</p>
+          <p className="text-sm text-slate-600">Use the student's front camera in good light. Once you consent, the camera starts and automatically captures the first clear face. Look straight into the circle.</p>
           <label className="flex items-start gap-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
             <input type="checkbox" className="mt-1 size-4 shrink-0" checked={consent} disabled={saving}
               onChange={event => { setConsent(event.target.checked); setCodeError(null); }} />
             I agree to PSS Trust saving a face template for attendance and have guardian permission where required. No camera photo is uploaded.
           </label>
-          {consent && <FaceCapture mode="enroll" includePhoto={false} onCaptured={saveCapture} />}
+          {consent && <FaceCapture mode="signup" onCaptured={saveCapture} />}
           {codeError && <p role="alert" className="text-sm text-red-700">{codeError}</p>}
           {isSchoolStudent && !consent && (
             <button type="button" disabled={saving} className="w-full rounded-xl bg-slate-900 p-3 font-bold text-white"

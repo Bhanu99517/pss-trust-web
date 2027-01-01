@@ -5,7 +5,7 @@ import { resetEyeMesh } from './eyeMesh.ts';
 import { PAD_OBSERVE, makePadInput, observePresentation, type PadObservation } from './facePad.ts';
 import {
   captureVideoFrame, clearCapturedFrame, scanFaceFrameWithDescriptor,
-  faceDescriptorDistance, isValidFaceDescriptor, selectConsistentProbeDescriptor,
+  isFrontal, faceDescriptorDistance, isValidFaceDescriptor, selectConsistentProbeDescriptor,
   scanBlinkFrame, extractSingleFaceDescriptor, type CapturedFaceFrame,
   DEFAULT_PROBE_CONSISTENCY_THRESHOLD, FaceModelError, type FaceDescriptorResult, type FaceScanResult,
 } from './faceModels.ts';
@@ -101,6 +101,40 @@ function waitForFreshFrame(
     if (signal.aborted) cancelled();
     else schedule();
   });
+}
+
+// Signup needs a single usable template. Attendance still runs its challenge plan.
+export async function captureSignupFace(
+  video: HTMLVideoElement, signal: AbortSignal, onProgress: (value: FaceCaptureProgress) => void,
+) {
+  const deadline = performance.now() + 45_000;
+  let mediaTimeMs = -1;
+  while (performance.now() < deadline) {
+    mediaTimeMs = await waitForFreshFrame(video, mediaTimeMs, signal);
+    signal.throwIfAborted();
+    const frame = captureVideoFrame(video, { mediaTimeMs, maxDimension: 640 });
+    try {
+      const { observation } = await scanFaceFrameWithDescriptor(frame, scan => {
+        signal.throwIfAborted();
+        const { code, metrics, message } = scan.assessment;
+        const ready = scan.faces.length === 1 && !!scan.captureQuality && code === 'ready' && isFrontal(metrics);
+        onProgress({
+          stage: 'sampling', steps: 0, totalSteps: 0, samples: 0,
+          qualityReady: ready, detectorScore: metrics?.detectorConfidence ?? null,
+          quality: code === 'ready' && !ready ? 'Look straight at the camera in good light.' : message,
+          message: ready ? 'Capturing face...' : 'Keep your face inside the circle.',
+        });
+        return ready;
+      });
+      if (observation) {
+        if (signal.aborted) { observation.descriptor.fill(0); signal.throwIfAborted(); }
+        return { samples: [observation], enrollmentPhoto: null };
+      }
+    } finally {
+      clearCapturedFrame(frame);
+    }
+  }
+  throw new Error('No clear face detected. Check the lighting and try again.');
 }
 
 function progress(state: LivenessProgress, scan: FaceScanResult, samples: number): FaceCaptureProgress {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { loadFaceModels, type FaceDescriptorResult } from '../lib/faceModels';
 import { loadEyeMesh } from '../lib/eyeMesh';
-import { runFaceCapture, wipeObservations, type FaceCaptureProgress } from '../lib/faceCapture';
+import { captureSignupFace, runFaceCapture, wipeObservations, type FaceCaptureProgress } from '../lib/faceCapture';
 import type { LivenessChallenge } from '../lib/faceLiveness';
 import { PAD_OBSERVE, type PadObservation } from '../lib/facePad';
 
@@ -12,8 +12,7 @@ export interface CapturedFace {
 }
 
 interface Props {
-  mode: 'enroll' | 'verify';
-  includePhoto?: boolean;
+  mode: 'signup' | 'enroll' | 'verify';
   onCaptured: (result: CapturedFace, signal: AbortSignal) => Promise<void>;
   onComplete?: () => void;
   // A server-issued attendance challenge starts immediately after the geofence check.
@@ -39,7 +38,7 @@ function cameraMessage(error: unknown) {
 }
 
 /** Shared preview for registration and attendance. Each retains its own scan plan. */
-export default function FaceCapture({ mode, includePhoto = true, onCaptured, onComplete, challenges, onScanStart, onStopped }: Props) {
+export default function FaceCapture({ mode, onCaptured, onComplete, challenges, onScanStart, onStopped }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const attemptRef = useRef<AbortController | null>(null);
@@ -59,7 +58,7 @@ export default function FaceCapture({ mode, includePhoto = true, onCaptured, onC
 
   useEffect(() => {
     alive.current = true;
-    const kick = challenges ? window.setTimeout(() => void start(), 0) : undefined;
+    const kick = challenges || mode === 'signup' ? window.setTimeout(() => void start(), 0) : undefined;
     const onHidden = () => {
       if (document.hidden && attemptRef.current && !committing.current) {
         attemptRef.current.abort();
@@ -114,10 +113,13 @@ export default function FaceCapture({ mode, includePhoto = true, onCaptured, onC
       if (!video || !current()) return;
       setPhase('capture');
       onScanStart?.(signal);
-      result = await runFaceCapture(video, signal, value => {
+      const report = (value: FaceCaptureProgress) => {
         if (!current()) return;
         setProgress(value);
-      }, mode === 'enroll' && includePhoto, challenges);
+      };
+      result = mode === 'signup'
+        ? await captureSignupFace(video, signal, report)
+        : await runFaceCapture(video, signal, report, mode === 'enroll', challenges);
       signal.throwIfAborted();
       if (current()) setPad(result.pad ?? null);
       endCamera();
@@ -154,8 +156,8 @@ export default function FaceCapture({ mode, includePhoto = true, onCaptured, onC
   const message =
     phase === 'loading' ? 'Loading face recognition models…' :
     phase === 'camera' ? 'Waiting for camera permission…' :
-    phase === 'saving' ? (mode === 'enroll' ? 'Saving face registration…' : 'Checking your face and saving attendance…') :
-    phase === 'done' ? (mode === 'enroll' ? 'Face registered successfully!' : 'Attendance marked!') :
+    phase === 'saving' ? (mode !== 'verify' ? 'Saving face registration…' : 'Checking your face and saving attendance…') :
+    phase === 'done' ? (mode !== 'verify' ? 'Face registered successfully!' : 'Attendance marked!') :
     scanning ? progress?.message ?? 'Keep your face inside the guide and look straight ahead.' :
     'Use good front lighting. Remove obstructions and keep only your face in view.';
 
@@ -184,7 +186,7 @@ export default function FaceCapture({ mode, includePhoto = true, onCaptured, onC
         {mode === 'verify' && scanning && !clear ? 'Look straight at the camera.' : message}
       </p>
     </div>
-    {scanning && progress && <div className="mx-auto max-w-xs space-y-2">
+    {scanning && mode !== 'signup' && progress && <div className="mx-auto max-w-xs space-y-2">
       <div className="flex gap-1.5" aria-hidden="true">
         {Array.from({ length: progress.totalSteps + 3 }, (_, i) =>
           <span key={i} className={'h-1.5 flex-1 rounded-full ' + (i < progress.steps + progress.samples ? 'bg-emerald-500' : 'bg-slate-200')} />)}
@@ -203,7 +205,7 @@ export default function FaceCapture({ mode, includePhoto = true, onCaptured, onC
       <AlertCircle className="h-5 w-5 shrink-0" /><span>{error}</span>
     </div>}
     {phase === 'idle' && !challenges && <button type="button" onClick={start} className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-4 font-bold text-white hover:bg-slate-800">
-      <Camera className="h-5 w-5" /> {mode === 'enroll' ? 'Start Face Registration' : 'Start Face Verification'}
+      <Camera className="h-5 w-5" /> {mode !== 'verify' ? 'Start Face Registration' : 'Start Face Verification'}
     </button>}
     {busy && phase !== 'saving' && <button type="button" onClick={() => { attemptRef.current?.abort(); endCamera(); onStopped?.('Scan cancelled.'); }} className="w-full rounded-xl bg-slate-100 py-3 font-semibold text-slate-700">Cancel capture</button>}
     {!challenges && phase !== 'done' && <p className="text-xs leading-relaxed text-slate-500">If face verification is not possible, contact your branch staff for attendance or registration assistance.</p>}
