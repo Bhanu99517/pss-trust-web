@@ -1,9 +1,8 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { Menu, RefreshCw, X, House, Settings, LogOut, Users, FileText, CalendarCheck, UserCog, Megaphone, Building2, KeyRound, CalendarDays, History, ClipboardList } from 'lucide-react';
+import { Menu, RefreshCw, X, House, Settings, LogOut, Users, FileText, CalendarCheck, UserCog, Megaphone, Building2, KeyRound } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { PSS_LOGO } from './SideNavigation';
-import StaffAttendanceTools from './StaffAttendanceTools';
 
 const sections = {
   students: 'Students',
@@ -46,10 +45,9 @@ export default function DashboardLayout<T extends Section>({
 }: Props<T>) {
   const [menuOpen, setMenuOpen] = useState(false);
   const reducedMotion = useReducedMotion();
-  const [rosterOpen, setRosterOpen] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
   const current = items.find(item => item.id === active);
-  const title = rosterOpen ? 'Branch roster' : current?.label ?? sections[active];
+  const title = current?.label ?? sections[active];
 
   // A native modal keeps keyboard focus in the drawer and restores it on close.
   useLayoutEffect(() => {
@@ -69,10 +67,9 @@ export default function DashboardLayout<T extends Section>({
     };
   }, [menuOpen]);
 
-  function showSection(id: T | 'roster' | 'back') {
+  function showSection(id: T) {
     setMenuOpen(false);
-    setRosterOpen(id === 'roster');
-    if (id !== 'roster' && id !== 'back') { onSelect(id); }
+    onSelect(id);
     window.scrollTo(0, 0);
     requestAnimationFrame(() => document.getElementById('dashboard-title')?.focus({ preventScroll: true }));
   }
@@ -81,16 +78,11 @@ export default function DashboardLayout<T extends Section>({
     label: label ?? sections[id],
     icon: icons[id],
     count: loading ? undefined : count,
-    active: !rosterOpen && id === active,
+    active: id === active,
     onClick: () => showSection(id),
   });
 
-  const links = [
-    ...items.map(makeItem),
-    { label: 'Daily attendance', icon: CalendarDays, to: '/daily-attendance' },
-    { label: 'Attendance history', icon: History, to: '/student-attendance' },
-    { label: 'View branch roster', icon: ClipboardList, active: rosterOpen, onClick: () => showSection('roster') },
-  ];
+  const links = items.map(makeItem);
 
   const navigation = (
     <nav aria-label="Dashboard navigation" className="flex h-full flex-col gap-5 overflow-y-auto border-r border-slate-200 bg-white px-5 py-6 xl:px-6">
@@ -107,13 +99,12 @@ export default function DashboardLayout<T extends Section>({
       </div>
       <div className="space-y-3">
         {links.map(item => {
-          const Icon = item.icon;
+          const Icon: typeof Users = item.icon;
           const content = <>
             <Icon size={19} aria-hidden="true" className="shrink-0" />
             {item.label}
-            {'count' in item && item.count !== undefined && <span className="ml-auto text-xs tabular-nums">{item.count}</span>}
+            {item.count !== undefined && <span className="ml-auto text-xs tabular-nums">{item.count}</span>}
           </>;
-          if ('to' in item) {return <Link key={item.label} to={item.to} className={row + idle}>{content}</Link>;}
           return <button key={item.label} type="button" onClick={item.onClick} aria-current={item.active ? 'page' : undefined}
             className={row + (item.active ? selected : idle)}>{content}</button>;
         })}
@@ -173,17 +164,11 @@ export default function DashboardLayout<T extends Section>({
             </h1>
             <p title={subtitle} className="mt-1 truncate text-xs text-slate-500 sm:text-sm">{subtitle}</p>
           </div>
-          {rosterOpen ? (
-            <button type="button" className={action} aria-label="Close branch roster" onClick={() => showSection('back')}>
-              <X size={17} aria-hidden="true" /><span className="hidden sm:inline">Close branch roster</span>
-            </button>
-          ) : (
-            <button type="button" className={action} disabled={loading} aria-label="Refresh" onClick={onRefresh}>
-              <RefreshCw size={16} aria-hidden="true" /><span className="hidden sm:inline">Refresh</span>
-            </button>
-          )}
+          <button type="button" className={action} disabled={loading} aria-label="Refresh" onClick={onRefresh}>
+            <RefreshCw size={16} aria-hidden="true" /><span className="hidden sm:inline">Refresh</span>
+          </button>
         </div>
-        {rosterOpen ? <StaffAttendanceTools /> : loading ? (
+        {loading ? (
           <div role="status" aria-label="Loading records" className="h-1 rounded-full bg-blue-200 motion-safe:animate-pulse" />
         ) : children}
       </div>
