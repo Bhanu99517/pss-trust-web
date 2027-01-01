@@ -130,7 +130,7 @@ export default function DashboardLayout<T extends Section>({
   );
 
   return (
-    <div className="min-h-screen bg-linear-to-br from-slate-50 via-blue-50 to-indigo-100 bg-fixed lg:pl-[280px] xl:pl-[320px]">
+    <div className="min-h-screen bg-linear-to-br from-slate-50 via-blue-50 to-indigo-100 bg-fixed pt-18 lg:pt-20 lg:pl-[280px] xl:pl-[320px]">
       <aside aria-label={roleName + ' Dashboard'} className="fixed inset-y-0 left-0 z-40 hidden w-[280px] bg-white lg:block xl:w-[320px]">
         {navigation}
       </aside>
@@ -143,7 +143,7 @@ export default function DashboardLayout<T extends Section>({
           {navigation}
         </motion.dialog>
       )}
-      <header className="sticky top-0 z-30 flex h-18 items-center gap-2 border-b border-slate-200 bg-white px-4 shadow-sm sm:gap-4 sm:px-6 lg:h-20 lg:px-8">
+      <header className="fixed inset-x-0 top-0 z-30 flex h-18 items-center gap-2 border-b border-slate-200 bg-white px-4 shadow-sm sm:gap-4 sm:px-6 lg:left-[280px] lg:h-20 lg:px-8 xl:left-[320px]">
           <button type="button" className={action + ' lg:hidden'} aria-label="Open dashboard menu"
             aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
             <Menu size={20} aria-hidden="true" />
