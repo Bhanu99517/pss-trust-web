@@ -1,5 +1,13 @@
 -- Apply once to the existing PSS portal. Reapplying preserves the current code.
 BEGIN;
+-- Private server-managed photos, separate from any older public face bucket.
+INSERT INTO storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+VALUES('student-face-photos','student-face-photos',false,524288,ARRAY['image/jpeg'])
+ON CONFLICT(id) DO UPDATE SET public=false;
+DROP POLICY IF EXISTS pss_face_photos_server_only ON storage.objects;
+CREATE POLICY pss_face_photos_server_only ON storage.objects AS RESTRICTIVE FOR ALL TO anon, authenticated
+  USING(bucket_id<>'student-face-photos') WITH CHECK(bucket_id<>'student-face-photos');
+
 CREATE TABLE IF NOT EXISTS pss_face_private.registration_code (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
   issuer uuid NOT NULL, account_version uuid NOT NULL,
@@ -52,7 +60,7 @@ BEGIN
     RETURN jsonb_build_object('ok',true,'nonce',token.nonce,'proof',token.proof,'expiresAt',token.expires_at);
   END IF;
 
-  IF act IS NULL OR act NOT IN ('verify','register') OR p_operation->>'source' IS NULL
+  IF act IS NULL OR act NOT IN ('verify','register','prepare-photo') OR p_operation->>'source' IS NULL
      OR jsonb_typeof(p_operation->'student') IS DISTINCT FROM 'object'
     THEN RETURN jsonb_build_object('ok',false,'reason','invalid'); END IF;
   IF NOT pss_face_private.take_rate('signup-network',(p_operation->>'source')::uuid,20,300)
@@ -83,11 +91,17 @@ BEGIN
   IF act='verify' THEN
     RETURN jsonb_build_object('ok',true,'verified',true);
   END IF;
-  IF st.class_standard IS DISTINCT FROM '10th' OR p_operation ? 'descriptor' THEN
+  IF act='prepare-photo' OR st.class_standard IS DISTINCT FROM '10th' OR p_operation ? 'descriptor' THEN
     IF p_operation->'consent' IS DISTINCT FROM 'true'::jsonb
        OR jsonb_typeof(p_operation->'descriptor') IS DISTINCT FROM 'array'
        OR pss_face_private.parse_descriptor(p_operation->'descriptor') IS NULL THEN
       RETURN jsonb_build_object('ok',false,'reason','face');
+    END IF;
+    IF p_operation->>'action'='prepare-photo' THEN
+      RETURN jsonb_build_object('ok',true,'photoReady',true);
+    END IF;
+    IF nullif(p_operation->>'imageUrl','') IS NULL THEN
+      RETURN jsonb_build_object('ok',false,'code','bad-request','reason','face');
     END IF;
     face := jsonb_populate_record(NULL::public.attendance_faces,
       jsonb_build_object('face_descriptor',p_operation->'descriptor'));
@@ -115,8 +129,8 @@ BEGIN
   RETURNING id INTO student_uuid;
   -- Only attach to this new student. Leave attendance approval to the existing review process.
   IF face.face_descriptor IS NOT NULL THEN
-    INSERT INTO public.attendance_faces(student_id,face_descriptor)
-    VALUES (student_uuid,face.face_descriptor);
+    INSERT INTO public.attendance_faces(student_id,face_descriptor,image_url)
+    VALUES (student_uuid,face.face_descriptor,p_operation->>'imageUrl');
   END IF;
   RETURN jsonb_build_object('ok',true,'trustId',new_id,'faceSaved',face.face_descriptor IS NOT NULL);
 END;

@@ -106,6 +106,24 @@ function waitForFreshFrame(
   });
 }
 
+function encodePhoto(frame: CapturedFaceFrame) {
+  return new Promise<Blob>((resolve, reject) =>
+    frame.canvas.toBlob(value => value ? resolve(value) :
+      reject(new Error('Could not encode the enrollment photo.')), 'image/jpeg', .85));
+}
+
+export async function photoBase64(photo: Blob | null): Promise<string> {
+  if (!photo || photo.type !== 'image/jpeg' || photo.size > 512 * 1024) {
+    throw new Error('Please capture a new face photo.');
+  }
+  const bytes = new Uint8Array(await photo.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(binary);
+}
+
 // Signup needs a single usable template. Attendance still runs its challenge plan.
 export async function captureSignupFace(
   video: HTMLVideoElement, signal: AbortSignal, onProgress: (value: FaceCaptureProgress) => void,
@@ -133,8 +151,15 @@ export async function captureSignupFace(
         report(ready, guidance);
       });
       if (observation) {
-        if (signal.aborted) { observation.descriptor.fill(0); signal.throwIfAborted(); }
-        return { samples: [observation], enrollmentPhoto: null };
+        try {
+          signal.throwIfAborted();
+          const enrollmentPhoto = await encodePhoto(frame);
+          signal.throwIfAborted();
+          return { samples: [observation], enrollmentPhoto };
+        } catch (error) {
+          observation.descriptor.fill(0);
+          throw error;
+        }
       }
     } catch (error) {
       signal.throwIfAborted();
@@ -301,9 +326,7 @@ export async function runFaceCapture(
           } else if (sampling) {
             if (includeEnrollmentPhoto) {
               // Freeze the photo from the exact frame that generated this sample.
-              const photo = await new Promise<Blob>((resolve, reject) =>
-                frame.canvas.toBlob(value => value ? resolve(value) :
-                  reject(new Error('Could not encode the enrollment photo.')), 'image/jpeg', .85));
+              const photo = await encodePhoto(frame);
               signal.throwIfAborted();
               photos.push(photo);
             }

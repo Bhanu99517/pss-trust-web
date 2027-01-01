@@ -1,3 +1,4 @@
+import { photoBase64 } from '../lib/faceCapture';
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import FaceCapture, { type CapturedFace } from './FaceCapture';
@@ -21,12 +22,14 @@ export default function FaceRegistration({ studentId, studentName, onClose }: Pr
     return () => modal.close();
   }, []);
 
-  async function saveFace({ samples }: CapturedFace, signal: AbortSignal) {
+  async function saveFace({ samples, enrollmentPhoto }: CapturedFace, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const photo = await photoBase64(enrollmentPhoto);
     signal.throwIfAborted();
     const descriptor = serializeFaceDescriptor(samples[0].descriptor);
     setSaving(true);
     try {
-      await portalAction('recapture-face', { id: studentId, descriptor, consent }, signal);
+      await portalAction('recapture-face', { id: studentId, descriptor, photo, consent }, signal);
     } catch (error) {
       setSaving(false);
       throw error;
@@ -43,7 +46,7 @@ export default function FaceRegistration({ studentId, studentName, onClose }: Pr
         <h2 id="recapture-title" className="text-xl font-bold">Recapture Face</h2>
         <button type="button" disabled={saving} aria-label="Close camera" onClick={onClose}><X /></button>
       </div>
-      <p className="mb-4 text-sm">A clear scan will replace the face template for <strong>{studentName}</strong>. Attendance access requires review.</p>
+      <p className="mb-4 text-sm">A clear scan will replace the saved photo and face template for <strong>{studentName}</strong>. Attendance access requires review.</p>
       <label className="mb-4 flex items-start gap-3 rounded-xl bg-slate-50 p-3 text-sm">
         <input type="checkbox" checked={consent} disabled={saving} className="mt-1"
           onChange={event => setConsent(event.target.checked)} />

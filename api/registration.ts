@@ -1,3 +1,4 @@
+import { decodePhoto, saveWithPhoto } from '../server/facePhoto.js';
 import { encodedSetting, originalProject, serviceKey } from '../server/portalKeys.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
@@ -95,7 +96,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   let body: unknown;
   try { body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body; }
   catch { return fail(400,'Invalid request.'); }
-  if (!record(body) || Buffer.byteLength(JSON.stringify(body))>16384) return fail(400,'Invalid request.');
+  if (!record(body) || Buffer.byteLength(JSON.stringify(body))>(body.action === 'register' ? 720000 : 16384)) return fail(400,'Invalid request.');
   const {action} = body;
   const admin = action === 'generate' || action === 'current';
   if (!admin && action !== 'register' && action !== 'verify' && action !== 'branches') return fail(400,'Unknown action.');
@@ -109,6 +110,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const mac = (label:string, value:string) => createHmac('sha256',secret)
     .update('pss-signup-v1:'+label+':'+value).digest('hex');
   const digits = (nonce:string) => String(100000 + parseInt(mac('digits',nonce).slice(0,12),16)%900000);
+  let photo: Buffer | null = null;
   const operation: Record<string,unknown> = {action};
   if (action === 'generate') {
     const nonce = randomUUID();
@@ -128,6 +130,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (body.consent !== true || !Array.isArray(face) || face.length !== 128 ||
           !face.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100) ||
           Math.hypot(...face) <= 1e-6) return fail(400,'Please complete face capture again.');
+      photo = decodePhoto(body.photo);
+      if (!photo) return fail(400,'A clear JPEG photo is required. Reload the page and capture again.');
       operation.descriptor = face;
       operation.consent = true;
     }
@@ -137,7 +141,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   try {
     const client = createClient(URL,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-    const {data,error} = await client.rpc('pss_student_signup',{p_session_hash:hash,p_operation:operation});
+    const {data,error} = photo
+      ? await saveWithPhoto(client,photo,'pss_student_signup',hash,operation)
+      : await client.rpc('pss_student_signup',{p_session_hash:hash,p_operation:operation});
     if (error || !record(data)) {
       console.error('signup-rpc',action,error?.code || 'invalid-response');
       return unavailable();

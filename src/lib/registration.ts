@@ -1,7 +1,7 @@
 type CodeResult = { code: string | null; expiresAt: string | null };
 type Details = { code: string; formData: Record<string, unknown> };
 type Verify = Details & { action: 'verify' };
-type Registration = Details & { action: 'register'; descriptor?: number[]; consent?: boolean };
+type Registration = Details & { action: 'register'; descriptor?: number[]; photo?: string; consent?: boolean };
 type Branches = { action: 'branches' };
 type Chairman = { action: 'current' | 'generate' };
 

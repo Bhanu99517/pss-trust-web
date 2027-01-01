@@ -1,16 +1,17 @@
--- Apply after the portal and attendance migrations. No browser table grants.
+-- Apply after PSS-Student-Signup.sql and the portal and attendance migrations. No browser table grants.
 BEGIN;
 CREATE OR REPLACE FUNCTION public.pss_recapture_face(p_session_hash text, p_operation jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE
   actor_id uuid;
+  previous_image text;
   student public.students%ROWTYPE;
   sample public.attendance_faces%ROWTYPE;
   payload jsonb := p_operation->'data';
 BEGIN
   SELECT principal_id INTO actor_id FROM pss_face_private.actor(p_session_hash) WHERE kind='staff';
   IF actor_id IS NULL THEN RETURN jsonb_build_object('ok',false,'code','forbidden'); END IF;
-  IF p_operation->>'action' IS DISTINCT FROM 'recapture-face'
+  IF coalesce(p_operation->>'action','') NOT IN ('recapture-face','prepare-photo')
      OR payload->'consent' IS DISTINCT FROM 'true'::jsonb
      OR jsonb_typeof(payload->'descriptor') IS DISTINCT FROM 'array'
      OR pss_face_private.parse_descriptor(payload->'descriptor') IS NULL THEN
@@ -36,16 +37,23 @@ BEGIN
   IF NOT pss_face_private.take_rate('face-recapture',actor_id,30,300) THEN
     RETURN jsonb_build_object('ok',false,'code','rate-limited');
   END IF;
+  IF p_operation->>'action'='prepare-photo' THEN
+    RETURN jsonb_build_object('ok',true,'photoReady',true);
+  END IF;
+  IF nullif(p_operation->>'imageUrl','') IS NULL THEN
+    RETURN jsonb_build_object('ok',false,'code','bad-request','reason','face');
+  END IF;
+  SELECT image_url INTO previous_image FROM public.attendance_faces WHERE student_id=student.id FOR UPDATE;
   sample := jsonb_populate_record(NULL::public.attendance_faces,
     jsonb_build_object('face_descriptor',payload->'descriptor'));
   -- No previous approval or live attendance ticket may authorize a replacement template.
-  INSERT INTO public.attendance_faces(student_id,face_descriptor)
-    VALUES(student.id,sample.face_descriptor)
+  INSERT INTO public.attendance_faces(student_id,face_descriptor,image_url)
+    VALUES(student.id,sample.face_descriptor,p_operation->>'imageUrl')
     ON CONFLICT(student_id) DO UPDATE SET face_descriptor=excluded.face_descriptor,
-      image_url=NULL,pss_verification_status=DEFAULT,pss_verified_enrollment_id=NULL,
+      image_url=excluded.image_url,pss_verification_status=DEFAULT,pss_verified_enrollment_id=NULL,
       pss_consent_id=NULL,pss_model_version=DEFAULT;
   DELETE FROM pss_face_private.attendance_scans WHERE student_id=student.id;
-  RETURN jsonb_build_object('ok',true);
+  RETURN jsonb_build_object('ok',true,'previousImageUrl',previous_image);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.pss_recapture_face(text,jsonb) FROM PUBLIC,anon,authenticated;

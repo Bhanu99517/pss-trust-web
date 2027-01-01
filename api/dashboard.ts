@@ -1,3 +1,4 @@
+import { decodePhoto, saveWithPhoto } from '../server/facePhoto.js';
 import { originalProject, serviceKey } from '../server/portalKeys.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createHash, randomUUID } from 'node:crypto';
@@ -68,20 +69,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       if(upload.error){console.error('PSS supporting document upload failed');return fail(503,'unavailable','Document upload failed. Please try again.');}
       const {document,document_path,...fields}=input;
       operation={action:body.action,data:{...fields,document_path:'documents/'+uploadedPath}};
-    } else if(Buffer.byteLength(JSON.stringify(body))>60000) return fail(400,'bad-request','Invalid request size.');
+    } else if(Buffer.byteLength(JSON.stringify(body))>(body.action === 'recapture-face' ? 720000 : 60000)) return fail(400,'bad-request','Invalid request size.');
+    let photo: Buffer | null = null;
     if (body.action === 'recapture-face') {
       const {id, descriptor, consent} = body.data as Record<string,unknown>;
       if (typeof id !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id) ||
           consent !== true || !Array.isArray(descriptor) || descriptor.length !== 128 ||
           !descriptor.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100) ||
           Math.hypot(...descriptor) <= 1e-6) return fail(400,'bad-request','Check the student and capture a clear face.');
+      photo = decodePhoto((body.data as Record<string, unknown>).photo);
+      if (!photo) return fail(400,'bad-request','Capture a clear JPEG photo before saving.');
       operation = {action:body.action, data:{id,descriptor,consent}};
     }
     // Resolve role and branch access from the session before any admin operations.
-    const query=isRead || createIncharge ? db.rpc('pss_dashboard_recovery',{p_session_hash:hash,p_action:createIncharge ? 'dashboard' : body.action})
-      : db.rpc(body.action === 'recapture-face' ? 'pss_recapture_face' : 'pss_portal_action',
-          {p_session_hash:hash,p_operation:operation});
-    const {data,error}=await query.abortSignal(AbortSignal.timeout(12000));
+    const {data,error} = photo
+      ? await saveWithPhoto(db,photo,'pss_recapture_face',hash,operation)
+      : await (isRead || createIncharge
+        ? db.rpc('pss_dashboard_recovery',{p_session_hash:hash,p_action:createIncharge ? 'dashboard' : body.action})
+        : db.rpc('pss_portal_action',{p_session_hash:hash,p_operation:operation})
+      ).abortSignal(AbortSignal.timeout(12000));
     if (error) console.error('PSS dashboard RPC', {action:body.action, code:error.code});
     if (error?.code === 'PGRST202' || error?.code === '42883') return fail(503,'database-setup','Dashboard functions are missing in the connected database. Contact PSS Trust staff.');
     if (error || !record(data)) return fail(503,'unavailable','Database access is temporarily unavailable.');

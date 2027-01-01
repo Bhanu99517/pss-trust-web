@@ -11,17 +11,29 @@ const token = Buffer.alloc(32,1).toString('base64url');
 const hash = createHash('sha256').update(token).digest('hex');
 const origin = 'https://pss-trust.vercel.app';
 let last: any, calls = 0;
+let imageUrl = "";
 let current: any = {ok:true,nonce:null};
 globalThis.fetch = async (url,init) => {
   calls++;
+  if (String(url).includes('/storage/v1/object/')) {
+    assert.equal(last.action,'prepare-photo');
+    imageUrl=String(url).replace('/object/', '/object/authenticated/');
+    return Response.json({Key:'photo'});
+  }
   assert.equal(new URL(String(url)).pathname,'/rest/v1/rpc/pss_student_signup');
   const {p_operation: op, p_session_hash} = JSON.parse(String(init?.body));
   last = op;
   const json = (body:unknown) => new Response(JSON.stringify(body),{headers:{'content-type':'application/json'}});
   if (op.action === 'branches') return json({ok:true,branches:['ABC'],private:'omit'});
-  if (op.action === 'verify' || op.action === 'register') {
+  if (op.action === 'verify' || op.action === 'register' || op.action === 'prepare-photo') {
     assert.equal(p_session_hash,null);
     if (op.proof !== current.proof) return json({ok:false,reason:'code'});
+    if (op.action === 'prepare-photo') return json({ok:true,photoReady:true});
+    if (op.descriptor) {
+      assert.ok(imageUrl.includes('/student-face-photos/'));
+      assert.equal(op.imageUrl,imageUrl);
+      assert.equal(op.photo,undefined);
+    }
     if (op.action === 'verify') return json({ok:true,verified:true});
     return json({ok:true,trustId:null,faceSaved:Boolean(op.descriptor)});
   }
@@ -62,7 +74,10 @@ assert.deepEqual(await request({...valid,action:'verify'},200),{success:true,ver
 assert.equal(last.action,'verify');
 assert.equal(last.descriptor,undefined);
 const descriptor=Array.from({length:128},(_,i)=>i%2 ? 0.1 : -0.1);
-const enrollment={...valid,descriptor,consent:true};
+const photo=Buffer.from([255,216,255,224,255,217]).toString('base64');
+const enrollment={...valid,descriptor,consent:true,photo};
+await request({...enrollment,photo:undefined},400);
+await request({...enrollment,photo:'invalid'},400);
 await request({...enrollment,consent:false},400);
 await request({...enrollment,descriptor:[1]},400);
 await request({...enrollment,descriptor:Array(128).fill(0)},400);

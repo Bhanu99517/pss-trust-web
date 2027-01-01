@@ -95,18 +95,41 @@ console.log('PASS: chairman-only staff creation, role and branch restrictions, s
 
 const descriptor = Array(128).fill(0.12);
 const capture = (data:object) => request({headers:signed,body:{action:'recapture-face',data}});
+const photo=Buffer.from([255,216,255,224,255,217]).toString('base64');
+let imageUrl = '';
+let rejectSave=false;
+let removed=false;
 let recaptures = 0;
 globalThis.fetch = async (url:any,init:any) => {
+  if (String(url).includes('/storage/v1/object/')) {
+    if (init.method==='DELETE') {
+      assert.deepEqual(JSON.parse(init.body).prefixes,[imageUrl.split('/').pop()]);
+      removed=true;
+      return Response.json([]);
+    }
+    assert.ok(recaptures>0);
+    imageUrl=String(url).replace('/object/', '/object/authenticated/');
+    return Response.json({Key:'photo'});
+  }
   recaptures++;
   assert.match(String(url), /\/rpc\/pss_recapture_face$/);
   const body = JSON.parse(init.body);
   assert.equal(body.p_session_hash,createHash('sha256').update(mockToken).digest('hex'));
-  assert.deepEqual(body.p_operation,{action:'recapture-face',data:{id,descriptor,consent:true}});
-  return Response.json(recaptures === 1 ? {ok:false,code:'forbidden'} : {ok:true});
+  assert.deepEqual(body.p_operation.data,{id,descriptor,consent:true});
+  if(body.p_operation.action==='prepare-photo') {
+    return Response.json(recaptures === 1 ? {ok:false,code:'forbidden'} : {ok:true,photoReady:true});
+  }
+  assert.equal(body.p_operation.action,'recapture-face');
+  assert.ok(imageUrl.includes('/student-face-photos/'));
+  assert.equal(body.p_operation.imageUrl,imageUrl);
+  return Response.json(rejectSave ? {ok:false,code:'forbidden'} : {ok:true,previousImageUrl:null});
 };
-assert.equal((await capture({id,descriptor,consent:false})).status,400);
+assert.equal((await capture({id,descriptor,photo,consent:false})).status,400);
 assert.equal((await capture({id,descriptor:[1],consent:true})).status,400);
 assert.equal(recaptures,0);
-assert.equal((await capture({id,descriptor,consent:true,role:'chairman'})).status,403);
-assert.deepEqual(await capture({id,descriptor,consent:true}),{status:200,output:{success:true,ok:true}});
+assert.equal((await capture({id,descriptor,photo,consent:true,role:'chairman'})).status,403);
+assert.deepEqual(await capture({id,descriptor,photo,consent:true}),{status:200,output:{success:true,ok:true}});
+rejectSave=true;
+assert.equal((await capture({id,descriptor,photo,consent:true})).status,403);
+assert.ok(removed);
 console.log('PASS: recapture validates consent and template, forwards only allowed fields and honors database denial.');

@@ -1,3 +1,4 @@
+import { photoBase64 } from '../lib/faceCapture';
 import FaceCapture, { type CapturedFace } from './FaceCapture';
 import { serializeFaceDescriptor } from '../lib/faceModels';
 import React, { useState, useEffect } from 'react';
@@ -186,13 +187,13 @@ export default function StudentRegistration({ onBack }: SignupProps) {
     }
   };
 
-  async function finishRegistration(descriptor?: number[]) {
+  async function finishRegistration(descriptor?: number[], photo?: string) {
     setSaving(true);
     setCodeError(null);
     try {
       const result = await registrationRequest({
         action: 'register', code: regCode, formData: {...formData, universityName: priorQual},
-        descriptor, consent: Boolean(descriptor && consent),
+        descriptor, photo, consent: Boolean(descriptor && consent),
       });
       setRegisteredStudentTrustId(result.trustId);
       setFaceSaved(Boolean(descriptor));
@@ -204,9 +205,11 @@ export default function StudentRegistration({ onBack }: SignupProps) {
     }
   }
 
-  async function saveCapture({ samples }: CapturedFace, signal: AbortSignal) {
+  async function saveCapture({ samples, enrollmentPhoto }: CapturedFace, signal: AbortSignal) {
     signal.throwIfAborted();
-    await finishRegistration(serializeFaceDescriptor(samples[0].descriptor));
+    const photo = await photoBase64(enrollmentPhoto);
+    signal.throwIfAborted();
+    await finishRegistration(serializeFaceDescriptor(samples[0].descriptor), photo);
   }
 
   if (step === 'face') {
@@ -219,7 +222,7 @@ export default function StudentRegistration({ onBack }: SignupProps) {
           <label className="flex items-start gap-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
             <input type="checkbox" className="mt-1 size-4 shrink-0" checked={consent} disabled={saving}
               onChange={event => { setConsent(event.target.checked); setCodeError(null); }} />
-            I agree to PSS Trust saving a face template for attendance and have guardian permission where required. No camera photo is uploaded.
+            I agree to PSS Trust saving my face photo and template for attendance and have guardian permission where required.
           </label>
           {consent && <FaceCapture mode="signup" onCaptured={saveCapture} />}
           {codeError && <p role="alert" className="text-sm text-red-700">{codeError}</p>}
@@ -397,7 +400,7 @@ export default function StudentRegistration({ onBack }: SignupProps) {
           <div className="border border-slate-100 rounded-2xl p-5 bg-slate-50/50 text-left text-xs space-y-3 text-slate-500">
             <div className="flex gap-2">
               <Shield className="w-4 h-4 text-slate-400 shrink-0" />
-              <p>{faceSaved ? 'Your face template was saved. Contact your branch for attendance and portal access.' :
+              <p>{faceSaved ? 'Your face photo and template were saved. Contact your branch for attendance and portal access.' :
                 'Your 10th Class registration is complete without face capture.'}</p>
             </div>
             {registeredStudentTrustId && (
