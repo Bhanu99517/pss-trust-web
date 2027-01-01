@@ -107,6 +107,12 @@ interface SuperInchargeDashboardProps {
   onChangePassword: () => void;
 }
 
+type AttendanceRecord = {
+  id: string; date: string; time?: string; created_at?: string; status?: string;
+  students: { full_name: string; trust_id: string; trust_branch: string; college_name: string };
+};
+type BranchNotice = { id: string; title: string; content: string; branches: string[]; created_at: string };
+
 export default function SuperInchargeDashboard({ onLogout, onChangePassword }: SuperInchargeDashboardProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filter, setFilter] = useState('All');
@@ -114,7 +120,9 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
   const [classFilter, setClassFilter] = useState('All');
   const [yearFilter, setYearFilter] = useState('All');
   const [appFilter, setAppFilter] = useState('All');
-  const [activeTab, setActiveTab] = useState<'students' | 'applications'>('applications');
+  const [activeTab, setActiveTab] = useState<'students' | 'applications' | 'attendance' | 'notices'>('applications');
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [notices, setNotices] = useState<BranchNotice[]>([]);
   const [applications, setApplications] = useState<FeeApplication[]>([]);
   const [studentsList, setStudentsList] = useState<Student[]>([]);
   const [selectedApp, setSelectedApp] = useState<FeeApplication | null>(null);
@@ -174,10 +182,12 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
     const controller = new AbortController();
     let active = true;
     setRecoveryLoading(true);setRecoveryError(null);
+    setAttendance([]); setNotices([]);
     setIsLoading(true);setStudentsList([]); setApplications([]);setAssignedBranches([]);setAllBranches([]);setSelectedStudent(null);setSelectedApp(null);
     const timer=window.setTimeout(()=>controller.abort(),20000);
     readDashboard('super_incharge',controller.signal).then(d=>{
       if(!active)return;
+      setAttendance(d.attendance); setNotices(d.notices);
       setStudentsList(d.students); setApplications(d.applications);setAssignedBranches(d.branchNames);setAllBranches(d.branchNames);
     }).catch(e=>{
       if(active)setRecoveryError(e instanceof Error && e.name!=='AbortError'?e.message:'Data request timed out. Please retry.');
@@ -362,11 +372,33 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
     }));
   };
 
+  const query = searchTerm.trim().toLowerCase();
+  const filteredAttendance = attendance.filter(({ students, status }) =>
+    (branchFilter === 'All' || students.trust_branch === branchFilter) &&
+    [students.full_name, students.trust_id, students.college_name, students.trust_branch, status]
+      .join(' ').toLowerCase().includes(query)
+  );
+  const filteredNotices = notices.filter(notice =>
+    (branchFilter === 'All' || notice.branches.includes('All') || notice.branches.includes(branchFilter)) &&
+    [notice.title, notice.content, ...notice.branches].join(' ').toLowerCase().includes(query)
+  );
+  const attendanceRows = filteredAttendance.map(log => ({
+    Student: log.students.full_name, SID: log.students.trust_id, Branch: log.students.trust_branch,
+    College: log.students.college_name, Date: log.date,
+    Time: log.time || (log.created_at ? new Date(log.created_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) : '-'),
+    Status: log.status || '-',
+  }));
+  const noticeRows = filteredNotices.map(notice => ({
+    Title: notice.title, Content: notice.content, Branches: notice.branches.join(', '),
+    Posted: new Date(notice.created_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }),
+  }));
+
   const getCurrentTabName = () => {
     switch (activeTab) {
       case 'students': return 'Students';
       case 'applications': return 'Fee Applications';
-      default: return 'Data';
+      case 'attendance': return "Today's Attendance";
+      case 'notices': return 'Notices';
     }
   };
 
@@ -374,7 +406,8 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
     switch (activeTab) {
       case 'students': return filteredStudents.length;
       case 'applications': return filteredApps.length;
-      default: return 0;
+      case 'attendance': return filteredAttendance.length;
+      case 'notices': return filteredNotices.length;
     }
   };
 
@@ -382,7 +415,10 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
     const dateStr = new Date().toISOString().split('T')[0];
     const filterSuffix = branchFilter !== 'All' ? `_${branchFilter}` : '';
 
-    if (activeTab === 'students') {
+    if (activeTab === 'attendance' || activeTab === 'notices') {
+      const rows: Record<string, string>[] = activeTab === 'attendance' ? attendanceRows : noticeRows;
+      exportJsonToExcel(rows, 'PSS_SuperIncharge_' + activeTab + filterSuffix + '_' + dateStr, getCurrentTabName());
+    } else if (activeTab === 'students') {
       const formatted = getFormattedStudentsForExport(filteredStudents);
       exportJsonToExcel(formatted, `PSS_SuperIncharge_Students_Complete${filterSuffix}_${dateStr}`, 'Students');
     } else if (activeTab === 'applications') {
@@ -396,6 +432,8 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
     const sheets = [
       { name: 'Students', data: getFormattedStudentsForExport(filteredStudents) },
       { name: 'Fee Applications', data: getFormattedApplicationsForExport(filteredApps) },
+      { name: 'Attendance', data: attendanceRows },
+      { name: 'Notices', data: noticeRows },
     ];
     exportMultiSheetExcel(sheets, `PSS_SuperIncharge_Export_${dateStr}`);
   };
@@ -427,8 +465,10 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
         items={[
           { id: 'applications', count: filteredApps.length },
           { id: 'students', label: 'All Students', count: filteredStudents.length },
+          { id: 'attendance', count: attendance.length },
+          { id: 'notices', count: notices.length },
         ]}
-        onSelect={setActiveTab}
+        onSelect={tab => { setActiveTab(tab); setSearchTerm(''); }}
         onSettings={onChangePassword}
         onSignOut={() => setShowLogoutConfirm(true)}
         onRefresh={() => setRecoveryReload(value => value + 1)}
@@ -483,7 +523,7 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
               <input 
                 type="text" aria-label="Search records"
-                placeholder="Search by Name, SID, College..."
+                placeholder={activeTab === 'notices' ? 'Search notices...' : 'Search by Name, SID, College...'}
                 className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-100 focus:border-slate-300 outline-none transition-all text-sm"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
@@ -570,8 +610,7 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
               <span className="font-medium flex items-center gap-2">
                 <span>Total Results:</span>
                 <span className="font-bold text-slate-900 bg-white px-2.5 py-0.5 rounded-md border border-slate-200 shadow-xs">
-                  {activeTab === 'students' && filteredStudents.length}
-                  {activeTab === 'applications' && filteredApps.length}
+                  {getCurrentFilteredCount()}
                 </span>
               </span>
 
@@ -635,7 +674,42 @@ export default function SuperInchargeDashboard({ onLogout, onChangePassword }: S
 
         {/* List Content */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-          {activeTab === 'applications' ? (
+          {activeTab === 'attendance' ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <tr>{['Student', 'SID', 'Branch', 'College', 'Date', 'Time', 'Status'].map(label =>
+                    <th key={label} className="px-5 py-4">{label}</th>
+                  )}</tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {attendanceRows.map((row, index) => (
+                    <tr key={filteredAttendance[index].id} className="text-slate-600 hover:bg-slate-50">
+                      {Object.entries(row).map(([label, value]) => (
+                        <td key={label} className="px-5 py-4 first:font-semibold first:text-slate-900">{value || '-'}</td>
+                      ))}
+                    </tr>
+                  ))}
+                  {!attendanceRows.length && <tr><td colSpan={7} className="p-10 text-center text-slate-500">
+                    {attendance.length ? 'No matching attendance records.' : 'No attendance recorded today.'}
+                  </td></tr>}
+                </tbody>
+              </table>
+            </div>
+          ) : activeTab === 'notices' ? (
+            <div className="divide-y divide-slate-100">
+              {noticeRows.map((notice, index) => (
+                <article key={filteredNotices[index].id} className="p-6 break-words">
+                  <h3 className="text-lg font-bold text-slate-900">{notice.Title}</h3>
+                  <p className="mt-1 text-xs font-medium text-slate-500">{notice.Posted} &middot; {notice.Branches}</p>
+                  <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{notice.Content}</p>
+                </article>
+              ))}
+              {!noticeRows.length && <p className="p-10 text-center text-slate-500">
+                {notices.length ? 'No matching notices.' : 'No notices for your branches yet.'}
+              </p>}
+            </div>
+          ) : activeTab === 'applications' ? (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
