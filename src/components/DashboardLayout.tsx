@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { Menu, RefreshCw, X, House, Search, Settings, LogOut, Users, FileText, CalendarCheck, UserCog, Megaphone, Building2, KeyRound, CalendarDays, History, ClipboardList } from 'lucide-react';
+import { Menu, RefreshCw, X, House, Settings, LogOut, Users, FileText, CalendarCheck, UserCog, Megaphone, Building2, KeyRound, CalendarDays, History, ClipboardList } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { PSS_LOGO } from './SideNavigation';
@@ -47,7 +47,6 @@ export default function DashboardLayout<T extends Section>({
   const reducedMotion = useReducedMotion();
   const [rosterOpen, setRosterOpen] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
-  const [search, setSearch] = useState('');
   const current = items.find(item => item.id === active);
   const title = rosterOpen ? 'Branch roster' : current?.label ?? sections[active];
 
@@ -71,7 +70,6 @@ export default function DashboardLayout<T extends Section>({
 
   function showSection(id: T | 'roster' | 'back') {
     setMenuOpen(false);
-    setSearch('');
     setRosterOpen(id === 'roster');
     if (id !== 'roster' && id !== 'back') { onSelect(id); }
     window.scrollTo(0, 0);
@@ -91,7 +89,7 @@ export default function DashboardLayout<T extends Section>({
     { label: 'Daily attendance', icon: CalendarDays, to: '/daily-attendance' },
     { label: 'Attendance history', icon: History, to: '/student-attendance' },
     { label: 'View branch roster', icon: ClipboardList, active: rosterOpen, onClick: () => showSection('roster') },
-  ].filter(item => item.label.toLowerCase().includes(search.trim().toLowerCase()));
+  ];
 
   const navigation = (
     <nav aria-label="Dashboard navigation" className="flex h-full flex-col gap-5 overflow-y-auto border-r border-slate-200 bg-white px-5 py-6 xl:px-6">
@@ -106,11 +104,6 @@ export default function DashboardLayout<T extends Section>({
         </Link>
         {menuOpen && <button type="button" aria-label="Close dashboard menu" className="p-2" onClick={() => setMenuOpen(false)}><X size={20} /></button>}
       </div>
-      <label className="flex shrink-0 items-center gap-3 rounded-xl border border-slate-200 px-3 py-3 text-slate-400 shadow-sm focus-within:ring-2 focus-within:ring-blue-500">
-        <Search size={19} />
-        <input type="search" aria-label="Search menu" placeholder="Search menu..." value={search}
-          onChange={e => setSearch(e.target.value)} className="min-w-0 flex-1 text-sm text-slate-900 outline-none" />
-      </label>
       <div className="space-y-3">
         {links.map(item => {
           const Icon = item.icon;
@@ -123,7 +116,6 @@ export default function DashboardLayout<T extends Section>({
           return <button key={item.label} type="button" onClick={item.onClick} aria-current={item.active ? 'page' : undefined}
             className={row + (item.active ? selected : idle)}>{content}</button>;
         })}
-        {!links.length && <p role="status" className="text-sm text-slate-500">No matching sections</p>}
       </div>
       <div className="space-y-3 border-t border-slate-200 pt-4">
         <button type="button" className={row + idle} onClick={() => { setMenuOpen(false); onSettings(); }}>
